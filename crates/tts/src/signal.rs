@@ -5,62 +5,9 @@ use std::f64::consts::PI;
 use chibi_core::fastmath::exp;
 
 use crate::fastmath::sin_cos;
+use crate::fft::Fft;
 
 const PHASE_STEPS: i64 = 1 << 24;
-
-pub struct Fft {
-    size: usize,
-    /// The twiddles of each stage (span 2, 4, ..., size), contiguous so the butterflies become SIMD.
-    stages: Vec<(Vec<f32>, Vec<f32>)>,
-    reversed: Vec<u32>,
-    window: Vec<f32>,
-}
-
-impl Fft {
-    pub fn new(size: usize) -> Self {
-        let bits = size.trailing_zeros();
-        let stages = (1..=bits).map(|stage| {
-            let span = 1usize << stage;
-            let angle = |k: usize| -2.0 * PI * k as f64 / span as f64;
-            ((0..span / 2).map(|k| angle(k).cos() as f32).collect(), (0..span / 2).map(|k| angle(k).sin() as f32).collect())
-        }).collect();
-        Fft {
-            size,
-            stages,
-            reversed: (0..size as u32).map(|i| i.reverse_bits() >> (32 - bits)).collect(),
-            // torch.hann_window (periodic)
-            window: (0..size).map(|n| (0.5 - 0.5 * (2.0 * PI * n as f64 / size as f64).cos()) as f32).collect(),
-        }
-    }
-
-    /// In-place forward transform.
-    pub fn run(&self, re: &mut [f32], im: &mut [f32]) {
-        let n = self.size;
-        for i in 0..n {
-            let j = self.reversed[i] as usize;
-            if i < j {
-                re.swap(i, j);
-                im.swap(i, j);
-            }
-        }
-        for (cos, sin) in &self.stages {
-            let half = cos.len();
-            for (re, im) in re[..n].chunks_exact_mut(2 * half).zip(im[..n].chunks_exact_mut(2 * half)) {
-                let (re_a, re_b) = re.split_at_mut(half);
-                let (im_a, im_b) = im.split_at_mut(half);
-                for k in 0..half {
-                    let (c, s) = (cos[k], sin[k]);
-                    let x = re_b[k] * c - im_b[k] * s;
-                    let y = re_b[k] * s + im_b[k] * c;
-                    re_b[k] = re_a[k] - x;
-                    im_b[k] = im_a[k] - y;
-                    re_a[k] += x;
-                    im_a[k] += y;
-                }
-            }
-        }
-    }
-}
 
 /// `source` filtered frame by frame: frame f (centred on sample f * hop) is multiplied in the STFT by
 /// exp(FFT(cepstrum)), with `cepstrum(f, buffer)` filling the coefficients and `phase(f, k)` an extra
