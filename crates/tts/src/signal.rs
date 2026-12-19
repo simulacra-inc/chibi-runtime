@@ -66,29 +66,35 @@ pub fn pulse_train(f0: &[f32], sample_rate: f32, hop: usize, limit: f32) -> Vec<
     let knots: Vec<f32> = (0..=frames).map(|i| f0[i.min(frames - 1)].max(1.0).ln()).collect();
     let two_pi = (2.0 * PI) as f32;
     let top = limit * sample_rate;
-    let mut out = Vec::with_capacity(frames * hop);
+    let mut out = vec![0f32; frames * hop];
+    let (mut frequency, mut within) = (vec![0f32; hop], vec![0f32; hop]);
     let mut carried: i64 = 0;
     for t in 0..frames {
         let start = carried.rem_euclid(PHASE_STEPS) as f32 / PHASE_STEPS as f32;
+        for (j, f) in frequency.iter_mut().enumerate() {
+            let ramp = j as f32 / hop as f32;
+            *f = exp(knots[t] * (1.0 - ramp) + knots[t + 1] * ramp);
+        }
         // The cycles within the frame are added in f64 and each sum rounded to f32, as PyTorch's cumsum does on the CPU.
         // Added in f32, a steady F0 put each frame's end 20 to 84 of 2^24 steps off PyTorch's, the same way every frame,
         // and the audio of a monotone fell from 56 to 35 dB SNR between its first and last quarter (2026-11-24).
         let mut sum = 0f64;
-        let mut within = 0f32;
-        for j in 0..hop {
-            let ramp = j as f32 / hop as f32;
-            let frequency = exp(knots[t] * (1.0 - ramp) + knots[t + 1] * ramp);
-            sum += f64::from(frequency / sample_rate);
-            within = sum as f32;
-            let cycles = within + start;
+        for (w, f) in within.iter_mut().zip(&frequency) {
+            sum += f64::from(f / sample_rate);
+            *w = sum as f32;
+        }
+        // Apart from the sum, so that this loop becomes SIMD.
+        for ((o, &w), &f) in out[t * hop..(t + 1) * hop].iter_mut().zip(&within).zip(&frequency) {
+            let cycles = w + start;
             let theta = two_pi * (cycles - cycles.floor());
-            let harmonics = (top / frequency).max(1.0);
+            let harmonics = (top / f).max(1.0);
             let whole = harmonics.floor();
             let below = 2.0 * sin_cos(theta / 2.0).0;
             let peak = sin_cos((whole + 0.5) * theta).0 / below - 0.5;
             let core = if below.abs() < 1e-6 { whole } else { peak };
-            out.push((core + (harmonics - whole) * sin_cos((whole + 1.0) * theta).1) * (2.0 / harmonics).sqrt());
+            *o = (core + (harmonics - whole) * sin_cos((whole + 1.0) * theta).1) * (2.0 / harmonics).sqrt();
         }
+        let within = within[hop - 1];
         carried += ((within - within.floor()) * PHASE_STEPS as f32).round_ties_even() as i64;
     }
     out
@@ -105,6 +111,10 @@ pub fn edge_gain(audio: &mut [f32], lead: usize, trail: usize, hop: usize) {
         let position = n as f32;
         let up = if quarter_lead > 0.0 { (position - quarter_lead) / quarter_lead.max(1.0) } else { 1.0 };
         let down = if quarter_trail > 0.0 { (end - quarter_trail - position) / quarter_trail.max(1.0) } else { end - position };
+        // rise(1) is exactly 1 in float32, so the samples away from both edges stay as they are.
+        if up >= 1.0 && down >= 1.0 {
+            continue;
+        }
         *v *= rise(up) * rise(down);
     }
 }
