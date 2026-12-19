@@ -4,7 +4,7 @@ use std::f64::consts::PI;
 
 use chibi_core::fastmath::exp;
 
-use crate::fastmath::sin_cos;
+use crate::fastmath::{ln, sin_cos};
 use crate::fft::Fft;
 
 const PHASE_STEPS: i64 = 1 << 24;
@@ -119,21 +119,23 @@ pub fn edge_gain(audio: &mut [f32], lead: usize, trail: usize, hop: usize) {
     }
 }
 
-/// Standard normal noise from a small counter-based generator (not PyTorch's).
+/// Standard normal noise from a small counter-based generator (not PyTorch's): value 2k and 2k + 1 from Box and Muller's
+/// transform of uniform values 2k and 2k + 1, in float32.
 pub fn gaussian(count: usize, seed: u32) -> Vec<f32> {
-    let mut state = seed.wrapping_add(0x9E37_79B9);
-    let mut uniform = || {
-        state = state.wrapping_add(0x6D2B_79F5);
+    // Uniform value k, in [0, 1) with 24 bits, so that 1 - u is never 0.
+    let uniform = |k: u32| {
+        let state = seed.wrapping_add(0x9E37_79B9).wrapping_add(0x6D2B_79F5u32.wrapping_mul(k + 1));
         let mut z = (state ^ (state >> 15)).wrapping_mul(state | 1);
         z ^= z.wrapping_add((z ^ (z >> 7)).wrapping_mul(z | 61));
-        (z ^ (z >> 14)) as f64 / 4_294_967_296.0
+        ((z ^ (z >> 14)) >> 8) as f32 * (1.0 / 16_777_216.0)
     };
-    let mut out = Vec::with_capacity(count + 1);
-    while out.len() < count {
-        let radius = (-2.0 * (1.0 - uniform()).ln()).sqrt();
-        let angle = 2.0 * PI * uniform();
-        out.push((radius * angle.cos()) as f32);
-        out.push((radius * angle.sin()) as f32);
+    let two_pi = (2.0 * PI) as f32;
+    let mut out = vec![0f32; count.next_multiple_of(2)];
+    for (k, pair) in out.chunks_exact_mut(2).enumerate() {
+        let radius = (-2.0 * ln(1.0 - uniform(2 * k as u32))).sqrt();
+        let (sin, cos) = sin_cos(two_pi * uniform(2 * k as u32 + 1));
+        pair[0] = radius * cos;
+        pair[1] = radius * sin;
     }
     out.truncate(count);
     out
@@ -161,4 +163,22 @@ pub fn phase_field(white: &[f32], bins: usize, smooth: usize, depth: f32, start:
         }
     }
     out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn noise_has_zero_mean_and_unit_variance() {
+        let noise = gaussian(1_000_001, 7);
+        assert_eq!(noise.len(), 1_000_001);
+        let n = noise.len() as f64;
+        let mean = noise.iter().map(|&v| v as f64).sum::<f64>() / n;
+        let variance = noise.iter().map(|&v| (v as f64 - mean).powi(2)).sum::<f64>() / n;
+        let tails = noise.iter().filter(|v| v.abs() > 3.0).count() as f64 / n;
+        assert!(mean.abs() < 0.005 && (variance - 1.0).abs() < 0.01, "mean {mean}, variance {variance}");
+        // P(|z| > 3) of a standard normal is 0.0027.
+        assert!((tails - 0.0027).abs() < 0.0005, "{tails} beyond 3");
+    }
 }
