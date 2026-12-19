@@ -12,47 +12,70 @@ const PHASE_STEPS: i64 = 1 << 24;
 /// `source` filtered frame by frame: frame f (centred on sample f * hop) is multiplied in the STFT by
 /// exp(FFT(cepstrum)), with `cepstrum(f, buffer)` filling the coefficients and `phase(f, k)` an extra
 /// rotation per bin; then overlap-added with the window and normalized by its squared sum.
-#[allow(clippy::needless_range_loop)]
+///
+/// The frames go in pairs, each signal of one frame in the real part and of the other in the imaginary part of one FFT:
+/// the windowed sources, the cepstra, and the filtered spectra transformed back, which are both real. So a pair takes
+/// three transforms where a frame took three.
 pub fn filter(source: &[f32], fft: &Fft, hop: usize, frames: usize, mut cepstrum: impl FnMut(usize, &mut [f32]),
               phase: Option<&dyn Fn(usize, usize) -> f32>) -> Vec<f32> {
     let size = fft.size;
     let half = size / 2;
     let (mut re, mut im, mut cr, mut ci) = (vec![0f32; size], vec![0f32; size], vec![0f32; size], vec![0f32; size]);
-    let mut sum = vec![0f32; frames * hop + size];
-    let mut weight = vec![0f32; frames * hop + size];
-    for f in 0..frames {
-        let first = (f * hop) as isize - half as isize;
+    let mut sum = vec![0f32; frames.next_multiple_of(2) * hop + size];
+    let sample = |f: usize, n: usize| {
+        let at = (f * hop + n) as isize - half as isize;
+        if at >= 0 && (at as usize) < source.len() { source[at as usize] * fft.window[n] } else { 0.0 }
+    };
+    for f in (0..frames).step_by(2) {
+        let pair = f + 1 < frames;
         for n in 0..size {
-            let at = first + n as isize;
-            re[n] = if at >= 0 && (at as usize) < source.len() { source[at as usize] * fft.window[n] } else { 0.0 };
+            re[n] = sample(f, n);
+            im[n] = if pair { sample(f + 1, n) } else { 0.0 };
         }
-        im.fill(0.0);
         fft.run(&mut re, &mut im);
         cr.fill(0.0);
         ci.fill(0.0);
         cepstrum(f, &mut cr);
+        if pair {
+            cepstrum(f + 1, &mut ci);
+        }
         fft.run(&mut cr, &mut ci);
-        if let Some(p) = phase {
-            for (k, angle) in ci[..=half].iter_mut().enumerate() {
-                *angle += p(f, k);
-            }
-        }
         for k in 0..=half {
-            let gain = exp(cr[k].clamp(-14.0, 6.0));
-            let (s, c) = sin_cos(ci[k]);
-            let (c, s) = (gain * c, gain * s);
-            let (a, b) = (re[k], im[k]);
-            re[k] = a * c - b * s;
-            im[k] = -(a * s + b * c);
-        }
-        for k in 1..half {
-            re[size - k] = re[k];
-            im[size - k] = -im[k];
+            let m = (size - k) % size;
+            // Bin k of the two frames' spectra, from bins k and size - k of the transform of both.
+            let spectra = [((re[k] + re[m]) * 0.5, (im[k] - im[m]) * 0.5), ((im[k] + im[m]) * 0.5, (re[m] - re[k]) * 0.5)];
+            let cepstra = [((cr[k] + cr[m]) * 0.5, (ci[k] - ci[m]) * 0.5), ((ci[k] + ci[m]) * 0.5, (cr[m] - cr[k]) * 0.5)];
+            let mut out = [(0f32, 0f32); 2];
+            for j in 0..2 {
+                let (gain, angle) = cepstra[j];
+                let angle = angle + phase.filter(|_| j == 0 || pair).map_or(0.0, |p| p(f + j, k));
+                let gain = exp(gain.clamp(-14.0, 6.0));
+                let (s, c) = sin_cos(angle);
+                let (c, s) = (gain * c, gain * s);
+                let (a, b) = spectra[j];
+                // Bins 0 and size / 2 count only with their real part, as the transform back keeps only real output.
+                out[j] = if k == 0 || k == half { (a * c - b * s, 0.0) } else { (a * c - b * s, a * s + b * c) };
+            }
+            // The conjugate of out[0] + i out[1], and of its mirror at size - k, so that the forward transform gives the
+            // inverse one's conjugate.
+            let [(p, q), (r, s)] = out;
+            re[k] = p - s;
+            im[k] = -q - r;
+            if m != k {
+                re[m] = p + s;
+                im[m] = q - r;
+            }
         }
         fft.run(&mut re, &mut im);
         let scale = 1.0 / size as f32;
         for n in 0..size {
             sum[f * hop + n] += re[n] * scale * fft.window[n];
+            sum[(f + 1) * hop + n] -= im[n] * scale * fft.window[n];
+        }
+    }
+    let mut weight = vec![0f32; frames * hop + size];
+    for f in 0..frames {
+        for n in 0..size {
             weight[f * hop + n] += fft.window[n] * fft.window[n];
         }
     }
