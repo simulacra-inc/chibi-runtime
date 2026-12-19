@@ -11,7 +11,8 @@
 use std::collections::{HashMap, HashSet};
 
 use chibi_core::gguf::{Gguf, Tensor, shape_text};
-use chibi_core::linear::{accumulate, linear_rows};
+use chibi_core::integer::Matrix;
+use chibi_core::linear::accumulate;
 use chibi_core::ops::{add, argmax, layer_norm, normed};
 use chibi_core::weights::Weights;
 
@@ -51,7 +52,7 @@ pub struct Stages {
 }
 
 struct Linear<'a> {
-    w: Weights<'a>,
+    w: Matrix<'a>,
     b: Option<&'a [f32]>,
     inputs: usize,
     outputs: usize,
@@ -59,7 +60,7 @@ struct Linear<'a> {
 
 impl Linear<'_> {
     fn apply(&self, x: &[f32], rows: usize) -> Vec<f32> {
-        linear_rows(x, &self.w, self.b, rows, self.inputs, self.outputs)
+        self.w.apply(x, self.b, rows, self.inputs, self.outputs)
     }
 }
 
@@ -183,7 +184,7 @@ impl<'a> Lookup<'_, 'a> {
     /// A matrix stored as [outputs, inputs], and its bias.
     fn linear(&self, name: &str, inputs: usize, outputs: usize) -> Result<Linear<'a>, String> {
         Ok(Linear {
-            w: self.tensor(&format!("{name}.weight"), &[outputs, inputs])?,
+            w: Matrix::new(self.tensor(&format!("{name}.weight"), &[outputs, inputs])?, outputs, inputs),
             b: Some(self.f32(&format!("{name}.bias"), &[outputs])?),
             inputs,
             outputs,
@@ -194,22 +195,26 @@ impl<'a> Lookup<'_, 'a> {
         Ok(Norm { w: self.f32(&format!("{name}.weight"), &[d])?, b: self.f32(&format!("{name}.bias"), &[d])? })
     }
 
-    fn attention(&self, name: &str, d: usize, heads: usize) -> Result<Attention<'a>, String> {
+    /// The attention of a layer to itself, or with `cross` to another sequence; the products the other uses stay in float32.
+    fn attention(&self, name: &str, d: usize, heads: usize, cross: bool) -> Result<Attention<'a>, String> {
         let w = self.tensor(&format!("{name}.in_proj_weight"), &[3 * d, d])?;
         let b = self.f32(&format!("{name}.in_proj_bias"), &[3 * d])?;
-        let part = |from: usize, to: usize| Linear { w: rows(&w, from, to, d), b: Some(&b[from..to]), inputs: d, outputs: to - from };
-        Ok(Attention { qkv: part(0, 3 * d), q: part(0, d), kv: part(d, 3 * d), out: self.linear(&format!("{name}.out_proj"), d, d)?, heads })
+        let part = |from: usize, to: usize, used: bool| {
+            let w = rows(&w, from, to, d);
+            Linear { w: if used { Matrix::new(w, to - from, d) } else { Matrix::plain(w) }, b: Some(&b[from..to]), inputs: d, outputs: to - from }
+        };
+        Ok(Attention { qkv: part(0, 3 * d, !cross), q: part(0, d, cross), kv: part(d, 3 * d, cross), out: self.linear(&format!("{name}.out_proj"), d, d)?, heads })
     }
 
     fn layer(&self, name: &str, d: usize, heads: usize, ff: usize, decoder: bool) -> Result<Layer<'a>, String> {
         let cross = if decoder {
-            Some((self.norm(&format!("{name}.norm2"), d)?, self.attention(&format!("{name}.multihead_attn"), d, heads)?))
+            Some((self.norm(&format!("{name}.norm2"), d)?, self.attention(&format!("{name}.multihead_attn"), d, heads, true)?))
         } else {
             None
         };
         Ok(Layer {
             norm1: self.norm(&format!("{name}.norm1"), d)?,
-            self_attn: self.attention(&format!("{name}.self_attn"), d, heads)?,
+            self_attn: self.attention(&format!("{name}.self_attn"), d, heads, false)?,
             cross,
             ff_norm: self.norm(&format!("{name}.{}", if decoder { "norm3" } else { "norm2" }), d)?,
             linear1: self.linear(&format!("{name}.linear1"), d, ff)?,
@@ -291,7 +296,7 @@ impl<'a> Model<'a> {
         let (ff, accent_ff) = (int("ff")?, int("accent_ff")?);
         Ok(Model {
             embed: l.tensor("embed.0.weight", &[chars.len(), emb])?,
-            widen: Linear { w: l.tensor("embed.1.weight", &[d, emb])?, b: None, inputs: emb, outputs: d },
+            widen: Linear { w: Matrix::new(l.tensor("embed.1.weight", &[d, emb])?, d, emb), b: None, inputs: emb, outputs: d },
             pos: l.tensor("pos.weight", &[max_chars, d])?,
             encoder: stack("encoder", layers, ff, false)?,
             expand: l.linear("expand", d, k * d)?,
