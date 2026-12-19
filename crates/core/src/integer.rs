@@ -11,6 +11,9 @@ use crate::weights::{BLOCK, Weights, half_at};
 /// Bytes of a Q4_1 block: the float16 scale and minimum, then 32 values of 4 bits.
 const Q4_BYTES: usize = 20;
 
+/// Quads of rows that one tile takes.
+const QUADS: usize = 3;
+
 /// Q4_1 weights with their 4-bit values in bytes, [outputs, inputs], and each block's scale and minimum in float32,
 /// [outputs, blocks]. The outputs are filled with zeros to a multiple of four.
 pub struct Packed {
@@ -54,17 +57,19 @@ impl Packed {
         let quads = rows.div_ceil(4);
         let mut q = 0;
         while q < quads {
-            let n = (quads - q).min(2);
+            let n = (quads - q).min(QUADS);
             for g in 0..self.outputs.div_ceil(4) {
-                let mut sums = [[[0f32; 4]; 4]; 2];
+                let mut sums = [[[0f32; 4]; 4]; QUADS];
                 for (k, sum) in sums[0].iter_mut().enumerate() {
                     *sum = [bias.map_or(0.0, |b| b.get(4 * g + k).copied().unwrap_or(0.0)); 4];
                 }
-                sums[1] = sums[0];
-                if n == 2 {
-                    self.tile::<2>(&x, q, g, &mut sums);
-                } else {
-                    self.tile::<1>(&x, q, g, &mut sums);
+                for i in 1..QUADS {
+                    sums[i] = sums[0];
+                }
+                match n {
+                    3 => self.tile::<3>(&x, q, g, &mut sums),
+                    2 => self.tile::<2>(&x, q, g, &mut sums),
+                    _ => self.tile::<1>(&x, q, g, &mut sums),
                 }
                 for (i, sum) in sums[..n].iter().enumerate() {
                     for l in 0..(rows - 4 * (q + i)).min(4) {
@@ -81,7 +86,7 @@ impl Packed {
 
     /// sums[i][k][l] += output 4g + k of row 4(q + i) + l, for the N quads of rows from q.
     #[cfg(not(all(target_arch = "wasm32", target_feature = "relaxed-simd")))]
-    fn tile<const N: usize>(&self, x: &Rounded, q: usize, g: usize, sums: &mut [[[f32; 4]; 4]; 2]) {
+    fn tile<const N: usize>(&self, x: &Rounded, q: usize, g: usize, sums: &mut [[[f32; 4]; 4]; QUADS]) {
         for (i, sums) in sums[..N].iter_mut().enumerate() {
             for b in 0..self.blocks {
                 let s = ((q + i) * self.blocks + b) * 4;
@@ -107,7 +112,7 @@ impl Packed {
     }
 
     #[cfg(all(target_arch = "wasm32", target_feature = "relaxed-simd"))]
-    fn tile<const N: usize>(&self, x: &Rounded, q: usize, g: usize, sums: &mut [[[f32; 4]; 4]; 2]) {
+    fn tile<const N: usize>(&self, x: &Rounded, q: usize, g: usize, sums: &mut [[[f32; 4]; 4]; QUADS]) {
         use core::arch::wasm32::*;
         unsafe {
             let mut acc: [[v128; 4]; N] = std::array::from_fn(|i| std::array::from_fn(|k| v128_load(sums[i][k].as_ptr().cast())));
