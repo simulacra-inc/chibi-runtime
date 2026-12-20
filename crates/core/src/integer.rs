@@ -6,51 +6,51 @@
 //! multiply-adds, so the native and the relaxed SIMD builds give the same bits. The SIMD build without relaxed SIMD has no
 //! instruction that pays for the rounding and multiplies in float32 as `linear::linear_rows` does.
 use crate::linear;
-use crate::weights::{BLOCK, Weights, half_at};
+use crate::weights::{BLOCK, Weights};
 
-/// Bytes of a Q4_1 block: the float16 scale and minimum, then 32 values of 4 bits.
+/// Bytes of a Q4_1 block: the float16 scale and minimum, then 32 values of 4 bits, input j in the low half of byte j and
+/// input 16 + j in the high half.
 const Q4_BYTES: usize = 20;
 
 /// Quads of rows that one tile takes.
 const QUADS: usize = 3;
 
-/// Q4_1 weights with their 4-bit values in bytes, [outputs, inputs], and each block's scale and minimum in float32,
-/// [outputs, blocks]. The outputs are filled with zeros to a multiple of four.
-pub struct Packed {
+/// A matrix with the integer product where its storage allows it, and `linear::linear_rows` elsewhere. The integer
+/// product reads the file's Q4_1 blocks as they are, so it holds nothing more than the float32 product does.
+pub struct Matrix<'a> {
+    pub w: Weights<'a>,
+    integer: bool,
+}
+
+impl<'a> Matrix<'a> {
+    pub fn new(w: Weights<'a>, outputs: usize, inputs: usize) -> Self {
+        let built = !cfg!(target_arch = "wasm32") || cfg!(target_feature = "relaxed-simd");
+        let integer = built && matches!(w, Weights::Q4(_)) && inputs.is_multiple_of(BLOCK);
+        if let Weights::Q4(raw) = w {
+            assert!(!integer || raw.len() >= outputs * inputs / BLOCK * Q4_BYTES);
+        }
+        Matrix { w, integer }
+    }
+
+    pub fn apply(&self, x: &[f32], bias: Option<&[f32]>, rows: usize, inputs: usize, outputs: usize) -> Vec<f32> {
+        match self.w {
+            Weights::Q4(raw) if self.integer => Q4 { raw, inputs, outputs, blocks: inputs / BLOCK }.apply(x, bias, rows),
+            _ => linear::linear_rows(x, &self.w, bias, rows, inputs, outputs),
+        }
+    }
+}
+
+/// Q4_1 weights [outputs, inputs] with whole blocks along the inputs.
+struct Q4<'a> {
+    raw: &'a [u8],
     inputs: usize,
     outputs: usize,
     blocks: usize,
-    values: Vec<u8>,
-    scale: Vec<f32>,
-    minimum: Vec<f32>,
 }
 
-impl Packed {
-    /// The matrix w[outputs, inputs] unpacked, if it is Q4_1 and its inputs fill whole blocks.
-    pub fn of(w: &Weights, outputs: usize, inputs: usize) -> Option<Packed> {
-        let Weights::Q4(raw) = *w else { return None };
-        if !inputs.is_multiple_of(BLOCK) {
-            return None;
-        }
-        let blocks = inputs / BLOCK;
-        assert!(raw.len() >= outputs * blocks * Q4_BYTES);
-        let padded = outputs.next_multiple_of(4);
-        let mut p = Packed { inputs, outputs, blocks, values: vec![0; padded * inputs], scale: vec![0.0; padded * blocks],
-                             minimum: vec![0.0; padded * blocks] };
-        for (k, block) in raw[..outputs * blocks * Q4_BYTES].chunks_exact(Q4_BYTES).enumerate() {
-            let values = &mut p.values[k * BLOCK..(k + 1) * BLOCK];
-            for (j, &q) in block[4..].iter().enumerate() {
-                values[j] = q & 15;
-                values[16 + j] = q >> 4;
-            }
-            p.scale[k] = half_at(block, 0);
-            p.minimum[k] = half_at(block, 2);
-        }
-        Some(p)
-    }
-
+impl Q4<'_> {
     /// x[rows, inputs] · wᵀ + bias.
-    pub fn apply(&self, x: &[f32], bias: Option<&[f32]>, rows: usize) -> Vec<f32> {
+    fn apply(&self, x: &[f32], bias: Option<&[f32]>, rows: usize) -> Vec<f32> {
         assert!(x.len() >= rows * self.inputs);
         let x = Rounded::of(x, rows, self.inputs);
         let mut y = vec![0f32; rows * self.outputs];
@@ -84,9 +84,19 @@ impl Packed {
         y
     }
 
+    /// The bytes of outputs 4g..4g + 4, the last output standing in for those past it.
+    fn outputs_of(&self, g: usize) -> [&[u8]; 4] {
+        let size = self.blocks * Q4_BYTES;
+        std::array::from_fn(|k| {
+            let o = (4 * g + k).min(self.outputs - 1);
+            &self.raw[o * size..(o + 1) * size]
+        })
+    }
+
     /// sums[i][k][l] += output 4g + k of row 4(q + i) + l, for the N quads of rows from q.
     #[cfg(not(all(target_arch = "wasm32", target_feature = "relaxed-simd")))]
     fn tile<const N: usize>(&self, x: &Rounded, q: usize, g: usize, sums: &mut [[[f32; 4]; 4]; QUADS]) {
+        let w = self.outputs_of(g);
         for (i, sums) in sums[..N].iter_mut().enumerate() {
             for b in 0..self.blocks {
                 let s = ((q + i) * self.blocks + b) * 4;
@@ -94,17 +104,19 @@ impl Packed {
                 // [group h][row l][byte t]
                 let xs: &[i8; 128] = x.values[at..at + 128].try_into().unwrap();
                 for (k, sum) in sums.iter_mut().enumerate() {
-                    let o = 4 * g + k;
-                    let w: &[u8; BLOCK] = self.values[o * self.inputs + b * BLOCK..o * self.inputs + (b + 1) * BLOCK].try_into().unwrap();
+                    let block: &[u8; Q4_BYTES] = w[k][b * Q4_BYTES..(b + 1) * Q4_BYTES].try_into().unwrap();
+                    let (scale, minimum) = (crate::weights::half_at(block, 0), crate::weights::half_at(block, 2));
                     for (l, sum) in sum.iter_mut().enumerate() {
                         let mut p = 0i32;
                         for h in 0..8 {
                             for t in 0..4 {
-                                p += i32::from(xs[16 * h + 4 * l + t]) * i32::from(w[4 * h + t]);
+                                let j = 4 * h + t;
+                                let v = if j < 16 { block[4 + j] & 15 } else { block[4 + j - 16] >> 4 };
+                                p += i32::from(xs[16 * h + 4 * l + t]) * i32::from(v);
                             }
                         }
-                        *sum += x.scale[s + l] * self.scale[o * self.blocks + b] * p as f32;
-                        *sum += self.minimum[o * self.blocks + b] * x.sum[s + l];
+                        *sum += x.scale[s + l] * scale * p as f32;
+                        *sum += minimum * x.sum[s + l];
                     }
                 }
             }
@@ -114,25 +126,48 @@ impl Packed {
     #[cfg(all(target_arch = "wasm32", target_feature = "relaxed-simd"))]
     fn tile<const N: usize>(&self, x: &Rounded, q: usize, g: usize, sums: &mut [[[f32; 4]; 4]; QUADS]) {
         use core::arch::wasm32::*;
+        let w = self.outputs_of(g);
         unsafe {
             let mut acc: [[v128; 4]; N] = std::array::from_fn(|i| std::array::from_fn(|k| v128_load(sums[i][k].as_ptr().cast())));
             let groups = self.inputs / 4;
             let xp: [*const i8; N] = std::array::from_fn(|i| x.values.as_ptr().add((q + i) * groups * 16));
-            let wp: [*const u8; 4] = std::array::from_fn(|k| self.values.as_ptr().add((4 * g + k) * self.inputs));
+            let wp: [*const u8; 4] = std::array::from_fn(|k| w[k].as_ptr());
+            let nibble = u8x16_splat(15);
             for b in 0..self.blocks {
                 let mut p = [[i32x4_splat(0); 4]; N];
-                for h in 8 * b..8 * b + 8 {
-                    let a: [v128; N] = std::array::from_fn(|i| v128_load(xp[i].add(16 * h).cast()));
-                    for k in 0..4 {
-                        let w = v128_load32_splat(wp[k].add(4 * h).cast());
-                        for i in 0..N {
-                            p[i][k] = i32x4_relaxed_dot_i8x16_i7x16_add(a[i], w, p[i][k]);
+                let v: [v128; 4] = std::array::from_fn(|k| v128_load(wp[k].add(b * Q4_BYTES + 4).cast()));
+                for half in 0..2 {
+                    let v: [v128; 4] = std::array::from_fn(|k| if half == 0 { v128_and(v[k], nibble) } else { u8x16_shr(v[k], 4) });
+                    for t in 0..4 {
+                        let h = 8 * b + 4 * half + t;
+                        let a: [v128; N] = std::array::from_fn(|i| v128_load(xp[i].add(16 * h).cast()));
+                        for k in 0..4 {
+                            let w = match t {
+                                0 => i32x4_shuffle::<0, 0, 0, 0>(v[k], v[k]),
+                                1 => i32x4_shuffle::<1, 1, 1, 1>(v[k], v[k]),
+                                2 => i32x4_shuffle::<2, 2, 2, 2>(v[k], v[k]),
+                                _ => i32x4_shuffle::<3, 3, 3, 3>(v[k], v[k]),
+                            };
+                            for i in 0..N {
+                                p[i][k] = i32x4_relaxed_dot_i8x16_i7x16_add(a[i], w, p[i][k]);
+                            }
                         }
                     }
                 }
+                let mut halves = i32x4_splat(0);
+                halves = v128_load32_lane::<0>(halves, wp[0].add(b * Q4_BYTES).cast());
+                halves = v128_load32_lane::<1>(halves, wp[1].add(b * Q4_BYTES).cast());
+                halves = v128_load32_lane::<2>(halves, wp[2].add(b * Q4_BYTES).cast());
+                halves = v128_load32_lane::<3>(halves, wp[3].add(b * Q4_BYTES).cast());
+                let scales = widen(v128_and(halves, i32x4_splat(0xffff)));
+                let minima = widen(u32x4_shr(halves, 16));
                 for k in 0..4 {
-                    let o = (4 * g + k) * self.blocks + b;
-                    let (scale, minimum) = (f32x4_splat(self.scale[o]), f32x4_splat(self.minimum[o]));
+                    let (scale, minimum) = match k {
+                        0 => (i32x4_shuffle::<0, 0, 0, 0>(scales, scales), i32x4_shuffle::<0, 0, 0, 0>(minima, minima)),
+                        1 => (i32x4_shuffle::<1, 1, 1, 1>(scales, scales), i32x4_shuffle::<1, 1, 1, 1>(minima, minima)),
+                        2 => (i32x4_shuffle::<2, 2, 2, 2>(scales, scales), i32x4_shuffle::<2, 2, 2, 2>(minima, minima)),
+                        _ => (i32x4_shuffle::<3, 3, 3, 3>(scales, scales), i32x4_shuffle::<3, 3, 3, 3>(minima, minima)),
+                    };
                     for i in 0..N {
                         let s = ((q + i) * self.blocks + b) * 4;
                         let (xs, sum) = (v128_load(x.scale.as_ptr().add(s).cast()), v128_load(x.sum.as_ptr().add(s).cast()));
@@ -150,29 +185,13 @@ impl Packed {
     }
 }
 
-/// A matrix with the integer product where its storage allows it, and `linear::linear_rows` elsewhere.
-pub struct Matrix<'a> {
-    pub w: Weights<'a>,
-    packed: Option<Packed>,
-}
-
-impl<'a> Matrix<'a> {
-    /// A matrix that always multiplies in float32, for one that is used rarely or never.
-    pub fn plain(w: Weights<'a>) -> Self {
-        Matrix { w, packed: None }
-    }
-
-    pub fn new(w: Weights<'a>, outputs: usize, inputs: usize) -> Self {
-        let packed = if cfg!(target_arch = "wasm32") && !cfg!(target_feature = "relaxed-simd") { None } else { Packed::of(&w, outputs, inputs) };
-        Matrix { w, packed }
-    }
-
-    pub fn apply(&self, x: &[f32], bias: Option<&[f32]>, rows: usize, inputs: usize, outputs: usize) -> Vec<f32> {
-        match &self.packed {
-            Some(p) => p.apply(x, bias, rows),
-            None => linear::linear_rows(x, &self.w, bias, rows, inputs, outputs),
-        }
-    }
+/// Float16 bits in the low half of each lane as float32, exactly where they are finite: the bits moved into float32's
+/// places are worth 2^-112 of the value, subnormals included.
+#[cfg(all(target_arch = "wasm32", target_feature = "relaxed-simd"))]
+fn widen(bits: core::arch::wasm32::v128) -> core::arch::wasm32::v128 {
+    use core::arch::wasm32::*;
+    let magnitude = f32x4_mul(i32x4_shl(v128_and(bits, i32x4_splat(0x7fff)), 13), f32x4_splat(f32::from_bits(0x7780_0000)));
+    v128_or(magnitude, i32x4_shl(v128_and(bits, i32x4_splat(0x8000)), 16))
 }
 
 /// The rows' inputs rounded to 8 bits a block at a time: value · scale, with the scale the block's largest magnitude / 127.
@@ -262,10 +281,10 @@ fn round(block: &[f32; BLOCK], out: &mut [i8], at: impl Fn(usize) -> usize) -> (
 mod tests {
     use super::*;
 
-    /// The packed product must add each block's integer products exactly: on inputs that round to themselves it gives what
+    /// The integer product must add each block's integer products exactly: on inputs that round to themselves it gives what
     /// the expanded weights give, up to float32 rounding.
     #[test]
-    fn packed_product_matches_the_expanded_weights() {
+    fn integer_product_matches_the_expanded_weights() {
         let (outputs, inputs) = (7, 64);
         let mut raw = Vec::new();
         for o in 0..outputs * inputs / BLOCK {
@@ -276,7 +295,7 @@ mod tests {
         let bias: Vec<f32> = (0..outputs).map(|o| o as f32 * 0.5).collect();
         for rows in [1, 3, 4, 9] {
             let x: Vec<f32> = (0..rows * inputs).map(|i| if i % BLOCK == 0 { 1.0 } else { ((i * 13 % 255) as f32 - 127.0) / 127.0 }).collect();
-            let got = Packed::of(&w, outputs, inputs).unwrap().apply(&x, Some(&bias), rows);
+            let got = Matrix::new(w, outputs, inputs).apply(&x, Some(&bias), rows, inputs, outputs);
             let want = linear::linear_rows(&x, &w, Some(&bias), rows, inputs, outputs);
             for (a, b) in got.iter().zip(&want) {
                 assert!((a - b).abs() < 1e-4 * b.abs().max(1.0), "{rows} rows: {a} against {b}");
