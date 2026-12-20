@@ -160,7 +160,7 @@ from [simulacra-inc/mecari-web](https://huggingface.co/simulacra-inc/mecari-web)
 revision, and checks them as it checks a model; `base` takes them from `mecari-web/` of your own folder. The build's
 script runs with `new Function`, which a Content-Security-Policy allows only with `'unsafe-eval'`.
 
-Mecari reads a sentence of 31 characters in 3.2 ms where chibi-yomi takes 16.9 ms, and takes 182 MB of memory where
+Mecari reads a sentence of 30 characters in 3.1 ms where chibi-yomi takes 8.2 ms, and takes 182 MB of memory where
 chibi-yomi takes 77 MB (Node.js 22 on an Apple M5, 1,000 sentences, 2026-12-20). chibi-yomi is the default, at a
 quarter of the download. On 17,575 sentences close to chibi-yomi's own training text, the two gave the same phones for
 92%; their accents were not compared. The page in `examples/mecari/` speaks a text with each, side by side.
