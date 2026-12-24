@@ -146,7 +146,8 @@ def main(argv=None):
         for source, sentence, given in inputs:
             prepared, spans = reader.prepare(sentence, given)
             row = {"source": source, "text": sentence, "words": given, "normalized": text.normalize(sentence),
-                   "prepared": prepared, "spans": spans, "kana": "", "tokens": "", "long": [], "symbols": [], "pitch": [], "error": None}
+                   "prepared": prepared, "spans": spans, "kana": "", "tokens": "", "long": [], "symbols": [],
+                   "pitch": [], "error": None}
             try:
                 ids, mask = reader.char_ids([prepared])
             except ValueError as e:
