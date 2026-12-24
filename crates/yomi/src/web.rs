@@ -55,29 +55,27 @@ impl Reader {
     }
 
     /// A sentence in NFKC -> {"tokens": the readings with their marks, "reading": the kana, "long": whether each mora is
-    /// long} as JSON. A sentence longer than the model reads gives empty readings and an "error".
+    /// long} as JSON. A sentence longer than the model reads gives empty readings, an "error" and "too_long": true.
     pub fn read(&self, text: &str) -> String {
         match self.model.read(&self.words.substitute(text)) {
             Ok(out) => serde_json::json!({"tokens": out.tokens, "reading": out.reading, "long": out.long}),
-            Err(e) => serde_json::json!({"tokens": "", "reading": "", "long": [], "error": e}),
+            Err(e) => serde_json::json!({"tokens": "", "reading": "", "long": [], "error": e, "too_long": true}),
         }.to_string()
     }
 
     /// A sentence in NFKC -> layer 1 of layout ja-l1-1 as JSON: {"layout": "ja-l1-1", "symbols", "pitch" (0 to 3),
     /// "tokens"}. Vowels are not devoiced: the voice model's rule devoice-v2 does that. A sentence that cannot be read
-    /// gives no symbols and an "error".
+    /// gives no symbols and an "error", with "too_long": true where shorter pieces of it can be read.
     pub fn read_layer1(&self, text: &str) -> String {
         let text = self.words.substitute(text);
-        let (tokens, layer) = match self.model.read(&text) {
-            Ok(out) => {
-                let layer = crate::layer1::layer1(&text, &out.tokens, &out.long);
-                (out.tokens, layer)
-            }
-            Err(e) => (String::new(), Err(e)),
+        let out = match self.model.read(&text) {
+            Ok(out) => out,
+            Err(e) => return serde_json::json!({"layout": LAYER1, "symbols": [], "pitch": [], "tokens": "", "error": e,
+                                                "too_long": true}).to_string(),
         };
-        match layer {
-            Ok(l) => serde_json::json!({"layout": LAYER1, "symbols": l.symbols, "pitch": l.pitch, "tokens": tokens}),
-            Err(e) => serde_json::json!({"layout": LAYER1, "symbols": [], "pitch": [], "tokens": tokens, "error": e}),
+        match crate::layer1::layer1(&text, &out.tokens, &out.long) {
+            Ok(l) => serde_json::json!({"layout": LAYER1, "symbols": l.symbols, "pitch": l.pitch, "tokens": out.tokens}),
+            Err(e) => serde_json::json!({"layout": LAYER1, "symbols": [], "pitch": [], "tokens": out.tokens, "error": e}),
         }.to_string()
     }
 }

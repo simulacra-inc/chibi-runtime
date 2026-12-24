@@ -16,9 +16,11 @@ export interface Layer1 { symbols: string[]; pitch: number[] }
 
 /**
  * What reads a sentence for a Speaker: chibi-yomi's Reader, or any object that gives a sentence's layer 1 or its JSON.
- * The sentence comes in NFKC (？ as ?), one at a time, and the answer is not a promise.
+ * The sentence comes in NFKC (？ as ?), one at a time, and the answer is not a promise. `too_long: true`, with no symbols,
+ * is for a sentence longer than the reader takes: the Speaker asks again with smaller pieces of it. No symbols without it
+ * mean that there is nothing to read.
  */
-export interface SentenceReader { read_layer1(sentence: string): Layer1 | string }
+export interface SentenceReader { read_layer1(sentence: string): Layer1 & { too_long?: boolean } | string }
 
 export declare class Speaker<R extends SentenceReader = Reader> {
   constructor(synthesizer: Tts.Synthesizer, reader: R);
@@ -26,7 +28,7 @@ export declare class Speaker<R extends SentenceReader = Reader> {
   readonly reader: R;
   readonly voices: string[];
   readonly sampleRate: number;
-  /** A sentence's utterances: one, or more where it has more phonemes than the model takes. */
+  /** A sentence's utterances: one, or more where it is longer than the reader or the model takes. */
   utterances(sentence: string): Utterance[];
   /** The samples of one utterance. */
   synthesize(utterance: Utterance, options?: SpeakOptions): Float32Array;

@@ -33,7 +33,8 @@ function checked(layer) {
 export class Speaker {
   /**
    * `synthesizer` is chibi-tts's Synthesizer. `reader` reads a sentence: chibi-yomi's Reader with its dictionary set,
-   * or any object whose read_layer1(sentence) gives layer 1 of layout ja-l1-1, {symbols, pitch}, or its JSON.
+   * or any object whose read_layer1(sentence) gives layer 1 of layout ja-l1-1, {symbols, pitch}, or its JSON, and
+   * too_long: true for a sentence it reads only in shorter pieces.
    */
   constructor(synthesizer, reader) {
     this.synthesizer = synthesizer;
@@ -45,17 +46,25 @@ export class Speaker {
     this.frontend = symbolReader(synthesizer.symbols());
   }
 
-  /** A sentence's utterances, {ids, stress, text}: one, or more where it has more phonemes than the model takes. */
+  /** A sentence's utterances, {ids, stress, text}: one, or more where it is longer than the reader or the model takes. */
   utterances(sentence) {
     const read = this.reader.read_layer1(sentence.normalize("NFKC").trim());
     const layer = typeof read === "string" ? JSON.parse(read) : read;
-    // chibi-yomi gives no symbols for a sentence it cannot read.
+    if (layer.too_long) return this.#pieces(sentence);
+    // chibi-yomi gives no symbols for a sentence with nothing to read.
     const result = layer.symbols.length ? this.frontend.fromLayer1(checked(layer).symbols, layer.pitch, this.pitchValues) : null;
     if (!result) return [];
     if (result.ids.length <= this.maxTokens - 12) {
       return [{ ids: result.ids, stress: result.stress, text: result.symbols.map((s, i) => s + PITCH[result.stress[i]]).join(" ") }];
     }
-    return shorter(sentence).flatMap((part) => this.utterances(part));
+    return this.#pieces(sentence);
+  }
+
+  /** The utterances of a sentence that is too long as it is, in smaller pieces. */
+  #pieces(sentence) {
+    const parts = shorter(sentence);
+    if (!parts.length) throw new Error(`too long to speak, and too short to split: ${sentence}`);
+    return parts.flatMap((part) => this.utterances(part));
   }
 
   /** The samples of one utterance. `voice` is a name of `voices` or its index. */
