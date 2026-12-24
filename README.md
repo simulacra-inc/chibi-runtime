@@ -79,28 +79,18 @@ A name alone means int8 for chibi-asr and chibi-llm and int4 for chibi-tts and c
 other. `chibi-runtime/yomi` gives chibi-yomi's Reader on its own. Run each model in a Web Worker, as `web/*.worker.mjs`
 does, so that the page stays responsive.
 
-`recognize` reads one utterance: chibi-asr was trained on utterances of up to 20 s, and it drops a last sentence that
-the audio cuts short. For a microphone, a `Listener` takes the recording as it arrives. It ends an utterance where the
-speaker pauses and gives its final text there, and it reads each 0.64 s of audio once, so a long recording costs no
-more per caption than a short one:
+`recognize` reads one utterance of up to 20 s. For a microphone, a `Listener` takes the recording as it arrives and gives
+each utterance's final text where the speaker pauses:
 
 ```js
-const listener = recognizer.listen();                         // listen(0.8) waits for a longer pause than 0.6 s
-
-// For each piece of the microphone's audio, an Int16Array at 16 kHz of any length:
-const { utterances, partial } = JSON.parse(listener.push(samples));
-for (const u of utterances) console.log(u.text, u.kana);      // the utterances that ended in this piece
-caption.textContent = partial;                                // the one being spoken, so far
-
-// When the recording stops, the utterance being spoken ends there:
-const rest = JSON.parse(listener.finish()).utterances;
+const listener = recognizer.listen();
+const { utterances, partial } = JSON.parse(listener.push(samples));   // for each piece of audio, of any length
+const rest = JSON.parse(listener.finish()).utterances;                // when the recording stops
 listener.free();
 ```
 
-An utterance is what `recognize` gives for it, with its `text`, its `start` and `end` in the recording in seconds, and
-the `ms` it took. The pauses are found by the level of the audio, with no other model. An utterance that passes 10 s
-ends at a pause of 0.2 s, and at 15 s without one. `web/asr.worker.mjs` and `web/mic.worklet.js` show a microphone
-feeding one.
+`partial` is the text so far of the utterance being spoken. `js/asr.d.ts` says what an utterance holds, and
+`web/asr.worker.mjs` and `web/mic.worklet.js` show a microphone feeding one.
 
 To serve the files from your own server, download them in the layout of the Hugging Face repositories, at the revision
 `catalog` gives for each, and pass the folder as `base`. Every file a model needs then comes from there, chibi-yomi's
@@ -162,52 +152,21 @@ const reader = {
 const speaker = await load("chibi-tts", { reader });
 ```
 
-A phrase without `'` is flat, and `'` at a phrase's end is a fall after its last mora. Hiragana reads as katakana. Write a
-long vowel with ー (トーキョー); トウキョウ is spoken as it is written. chibi-tts takes its accents from the reader, so a
-reading without them sounds flat. `read_layer1` is called for one sentence at a time, in NFKC (？ as ?), and returns at
-once, not a promise. What it returns is `{ symbols, pitch }`, the phones between `<bos>` and `<eos>` with the pitch of
-each one's mora, which `Layer1` in `js/tts.d.ts` describes for a reader that makes it itself.
+A phrase without `'` is flat, and `'` at a phrase's end is a fall after its last mora. Write a long vowel with ー
+(トーキョー); トウキョウ is spoken as it is written. `read_layer1` is called for one sentence at a time, in NFKC, and
+returns at once, not a promise. `js/tts.d.ts` describes what it returns, for a reader that makes it without `layer1`.
 
-[chibi-runtime-mecari](mecari/), a package of its own, is such a reader, made of
-[Mecari](https://github.com/google/mecari), Google's Japanese pronunciation and pitch-accent predictor:
+Two packages are such readers, each used as `load("chibi-tts", { reader: await loadMecari() })`:
 
-```js
-import { load } from "chibi-runtime/tts";
-import { loadMecari } from "chibi-runtime-mecari";
+| Reader | Package | Download | A sentence | Memory |
+| --- | --- | --- | --- | --- |
+| chibi-yomi, the default | chibi-runtime | 7.0 MB | 7.6 ms | 11 MB |
+| [Mecari](https://github.com/google/mecari), Google's | [chibi-runtime-mecari](mecari/), `loadMecari` | 25.3 MB | 2.9 ms | 139 MB |
+| [LexiBit-Yomi](https://github.com/sizumita/lexibit-yomi), sizumita's | [chibi-runtime-lexibit](https://www.npmjs.com/package/chibi-runtime-lexibit), `loadLexiBit` | 2.7 MB | 2.0 ms | 37 MB |
 
-const speaker = await load("chibi-tts", { reader: await loadMecari() });
-```
-
-It has the build of Mecari's demo page in it, and fetches one of Mecari's models (25 MB) from
-[simulacra-inc/mecari-web](https://huggingface.co/simulacra-inc/mecari-web), a copy of Google's files at a fixed
-revision, and checks it as chibi-runtime checks a model.
-
-[chibi-runtime-lexibit](https://www.npmjs.com/package/chibi-runtime-lexibit) is another, made of
-[LexiBit-Yomi](https://github.com/sizumita/lexibit-yomi) and written and maintained by its author, sizumita, not in this
-repository:
-
-```js
-import { load } from "chibi-runtime/tts";
-import { loadLexiBit } from "chibi-runtime-lexibit";
-
-const speaker = await load("chibi-tts", { reader: await loadLexiBit() });   // { variant: "fast" } for the smaller model
-```
-
-It fetches its model and dictionary from [sizumita/lexibit-yomi](https://huggingface.co/sizumita/lexibit-yomi) at a fixed
-revision, and checks them in the same way. They are under CC BY-SA 4.0, unlike the package's code (Apache-2.0). It speaks
-a character it cannot read, such as 𠮷, as フメイ (0.1.0).
-
-| Reader | Download | A sentence of 30 characters | Memory |
-| --- | --- | --- | --- |
-| chibi-yomi, the default | 7.0 MB | 7.6 ms | 11 MB |
-| Mecari | 25.3 MB | 2.9 ms | 139 MB |
-| LexiBit-Yomi | 2.7 MB | 2.0 ms | 37 MB |
-| LexiBit-Yomi, `fast` | 1.9 MB | 0.9 ms | 28 MB |
-
-The download is the model and its dictionary, and the memory is the WebAssembly module's (Node.js 22 on an Apple M5,
-1,000 sentences, 2026-12-24). On 17,575 sentences close to chibi-yomi's own training text, chibi-yomi and Mecari gave the
-same phones for 92%; their accents were not compared. The page in `examples/readers/` speaks a text with each reader, side
-by side.
+chibi-runtime-lexibit is maintained by its author, and its model and dictionary are under CC BY-SA 4.0.
+[examples/readers/](examples/readers/) is a page that speaks a text with each reader, side by side, and says how these were
+measured.
 
 ## Development
 
@@ -223,38 +182,15 @@ node --test                # model downloads, cache checks and readings
 node tools/serve.mjs        # http://127.0.0.1:8800/, a page that tries the models
 ```
 
-`rust-toolchain.toml` names the Rust that built the published package, and `Cargo.toml` the wasm-bindgen. With them,
-the build of a release's tag gives the same bytes as its package on any path, from 0.3.0 on, which you can check:
-
-```sh
-git checkout v0.3.0 && node tools/build.mjs
-npm pack chibi-runtime@0.3.0 && tar xzf chibi-runtime-0.3.0.tgz
-diff -r dist package/dist   # prints nothing
-```
-
 The page lists the model files written in `models.local.json`, which stays out of Git:
 
 ```json
 [{ "id": "tts-small", "family": "tts", "label": "int4", "path": "~/models/chibi-tts-int4.gguf" }]
 ```
 
-The model repositories, [chibi-asr](https://github.com/simulacra-inc/chibi-asr),
-[chibi-tts](https://github.com/simulacra-inc/chibi-tts), [chibi-yomi](https://github.com/simulacra-inc/chibi-yomi) and
-[chibi-llm](https://github.com/simulacra-inc/chibi-llm), give the checkpoints and the Python package that is the
-reference for what each model computes. `reference/<model>/` pins that package by commit and converts a checkpoint to
-this repository's GGUF file, and its `dump.py` writes what the reference computes on fixed inputs, which a check
-compares the runtime with:
-
-```sh
-cd reference/asr
-uv run python convert.py ~/chibi-asr/runs/base out/chibi-asr-int8.gguf --weights q8
-uv run python dump.py ~/chibi-asr/runs/base out/clips clips/*.wav
-cd ../..
-cargo run --release -p chibi-asr --example check-asr -- reference/asr/out/chibi-asr-int8.gguf reference/asr/out/clips
-node tools/bench/browser.mjs asr --file model=<model.gguf> --file audio=<audio.bin> --file meta=<audio.json>
-```
-
-With float32 files the runtimes give what the reference gives: the same texts, readings, durations and replies.
+The build of a release's tag gives the same bytes as its npm package, from 0.3.0 on: `diff -r` its `dist/` with the
+package's to check. [reference/](reference/) converts the checkpoints of the model repositories and compares the runtimes
+with their Python packages. With float32 files the runtimes give the same texts, readings, durations and replies.
 
 ## Acknowledgements
 
