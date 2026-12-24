@@ -160,9 +160,9 @@ Two packages are such readers, each used as `load("chibi-tts", { reader: await l
 
 | Reader | Package | Download | A sentence | Memory |
 | --- | --- | --- | --- | --- |
-| chibi-yomi, the default | chibi-runtime | 7.0 MB | 7.6 ms | 11 MB |
-| [Mecari](https://github.com/google/mecari), Google's | [chibi-runtime-mecari](mecari/), `loadMecari` | 25.3 MB | 2.9 ms | 139 MB |
-| [LexiBit-Yomi](https://github.com/sizumita/lexibit-yomi), sizumita's | [chibi-runtime-lexibit](https://www.npmjs.com/package/chibi-runtime-lexibit), `loadLexiBit` | 2.7 MB | 2.0 ms | 37 MB |
+| chibi-yomi, the default | chibi-runtime | 7.0 MB | 8.1 ms | 11 MB |
+| [Mecari](https://github.com/google/mecari), Google's | [chibi-runtime-mecari](mecari/), `loadMecari` | 25.3 MB | 3.3 ms | 139 MB |
+| [LexiBit-Yomi](https://github.com/sizumita/lexibit-yomi), sizumita's | [chibi-runtime-lexibit](https://www.npmjs.com/package/chibi-runtime-lexibit), `loadLexiBit` | 2.7 MB | 2.9 ms | 37 MB |
 
 chibi-runtime-lexibit is maintained by its author, and its model and dictionary are under CC BY-SA 4.0.
 [examples/readers/](examples/readers/) is a page that speaks a text with each reader, side by side, and says how these were

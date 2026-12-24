@@ -20,12 +20,12 @@ and dictionary.
 
 For the table in the main README, the download is the model and its dictionary, the time is the mean over 1,000 sentences
 of 30 characters, and the memory is the WebAssembly module's (Node.js 22 on an Apple M5, chibi-runtime 0.4.0,
-chibi-runtime-mecari 0.1.1 and chibi-runtime-lexibit 0.1.0, 2026-12-24). LexiBit-Yomi's smaller model,
-`loadLexiBit({ variant: "fast" })`, takes 1.9 MB, 0.9 ms and 28 MB.
+chibi-runtime-mecari 0.1.1 and chibi-runtime-lexibit 0.1.1, 2026-12-24). LexiBit-Yomi's smaller model,
+`loadLexiBit({ variant: "fast" })`, takes 1.9 MB, 1.2 ms and 28 MB.
 
 On 17,575 sentences close to chibi-yomi's own training text, chibi-yomi and Mecari gave the same phones for 92%; their
-accents were not compared. LexiBit-Yomi 0.1.0 speaks a character it cannot read as フメイ: 𠮷野家 is フメイノヤ, and
-水々しい is ミズフメイシイ.
+accents were not compared. LexiBit-Yomi leaves out a character it cannot read, such as Hangul, and its `read` lists it in
+`unknowns`.
 
 For a newer LexiBit-Yomi, raise the version in `package.json`, run `npm install` here, try the page, and measure again.
 

@@ -3,6 +3,6 @@
   "type": "module",
   "dependencies": {
     "chibi-runtime": "file:../..",
-    "chibi-runtime-lexibit": "0.1.0"
+    "chibi-runtime-lexibit": "0.1.1"
   }
 }
