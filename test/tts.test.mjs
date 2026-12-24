@@ -21,3 +21,17 @@ test("a sentence longer than the reader reads is split, and all of it is spoken"
 test("a sentence that cannot be split short enough is an error, not silence", () => {
   assert.throws(() => speaker(0).utterances("ああ"));
 });
+
+test("words given with a text reach the reader with every piece of it, and are an error for a reader that takes none", () => {
+  const words = [["あ", "イ"]];
+  const seen = [];
+  const { reader } = speaker(6);
+  const taking = new Speaker(synthesizer, { ...reader, read_layer1_with_words: (sentence, given) => {
+    seen.push(given);
+    return reader.read_layer1(sentence);
+  } });
+  taking.utterances("あああ、あああああ", { words });
+  assert.deepEqual(seen, [words, words, words]);
+  assert.throws(() => speaker(6).utterances("あ", { words }), /takes no words/);
+  assert.deepEqual(vowels(speaker(6).utterances("あ", { words: [] })), [1]);
+});

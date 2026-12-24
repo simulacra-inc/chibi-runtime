@@ -30,7 +30,7 @@ chibi-yomi, and chibi-llm replying to 60 prompts. The SIMD column is for browser
 |---|---|---|---|---|---|---|
 | chibi-asr | int8 | 29.7× real time | 20.6× real time | 61.3 MB | 30.0 MB | 302 KB |
 | chibi-tts with chibi-yomi | int4 | 103.2× real time | 47.2× real time | 10.3 MB | 3.1 MB | 178 KB |
-| chibi-yomi | int4 | 4.4 ms per sentence | 14.2 ms | 11.1 MB | 6.8 MB | 225 KB |
+| chibi-yomi | int4 | 4.4 ms per sentence | 14.2 ms | 11.1 MB | 6.8 MB | 241 KB |
 | chibi-llm | int8 | 16.1 ms per token | 16.3 ms | 88.9 MB | 71.3 MB | 199 KB |
 
 Times faster than real time is the length of the audio divided by the time it took. chibi-asr's includes the half second
@@ -107,6 +107,31 @@ const speaker = await loadTts("chibi-tts", { base: "/models" });
 
 `hub` names a mirror of Hugging Face with the same paths and API instead.
 
+## Your own words
+
+Names and other words that chibi-yomi misreads can be given their readings, with or without the accent:
+
+```js
+speaker.reader.add_word("深津", "フカ'ツ");                    // one word
+speaker.reader.add_dictionary(tsv);                          // a file of them, on top of chibi-yomi's dictionary
+speaker.speak(text, { words: [["東雲", "シノ'ノメ"], ["市場", "イチバ"]] });   // for this text alone, before the others
+```
+
+A reading is katakana, with ー for a long vowel. `'` comes after the mora the pitch falls after: `フカ'ツ`, `サクラ'` (after
+the word) or `'サクラ` (it does not fall). Without `'` chibi-yomi decides the accent, unlike in `layer1` below, where a
+phrase without it is flat. A dictionary file has the line `chibi-yomi-words 3`, then a word, a tab and its reading a line.
+
+The longest word at each place is taken, wherever it is written: 京都 is also found in 東京都, so add 東京都 too. English
+words of four or more letters are found in any case, and shorter ones and those with digits, such as GPT and iPhone15, as
+they are written.
+
+An app that speaks an LLM's replies can have the LLM write the readings of its names and pass them with each text it
+speaks. A word that cannot be used throws before any audio is made; `word_error` finds it first:
+
+```js
+const words = written.filter(([word, reading]) => !speaker.reader.word_error(word, reading));
+```
+
 ## Your own model
 
 A model you trained or fine-tuned with chibi-asr, chibi-tts (`add-voice` too), chibi-yomi or chibi-llm runs the same
@@ -155,6 +180,8 @@ const speaker = await load("chibi-tts", { reader });
 A phrase without `'` is flat, and `'` at a phrase's end is a fall after its last mora. Write a long vowel with ー
 (トーキョー); トウキョウ is spoken as it is written. `read_layer1` is called for one sentence at a time, in NFKC, and
 returns at once, not a promise. `js/tts.d.ts` describes what it returns, for a reader that makes it without `layer1`.
+A reader that also has `read_layer1_with_words(sentence, words)` takes the `words` given to `speak`; with any other,
+`words` throws. Of the readers below, only chibi-yomi takes them.
 
 Two packages are such readers, each used as `load("chibi-tts", { reader: await loadMecari() })`:
 

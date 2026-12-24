@@ -85,7 +85,7 @@ of GGUF, wasm or the browser belongs in a model repository.
 - A package runs only code it holds. What it fetches when it runs is data, a model or a dictionary, checked against
   the size and SHA-256 the package names; a reviewer of the package reads all it can run.
 - The reader packages use `fetchBytes` and `fetchChecked` of the package's root, and `layer1` (with `long`) and `load`'s
-  `reader` of `chibi-runtime/tts`. Before a release that changes one of these, try both in `examples/readers/`, release
+  `reader` of `chibi-runtime/tts`; they have no `read_layer1_with_words`, so a Speaker with one refuses `words`. Before a release that changes one of these, try both in `examples/readers/`, release
   chibi-runtime-mecari with it, and tell chibi-runtime-lexibit's author what changes.
 
 ## Workflow
