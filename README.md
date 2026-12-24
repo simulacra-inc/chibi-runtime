@@ -182,10 +182,32 @@ It has the build of Mecari's demo page in it, and fetches one of Mecari's models
 [simulacra-inc/mecari-web](https://huggingface.co/simulacra-inc/mecari-web), a copy of Google's files at a fixed
 revision, and checks it as chibi-runtime checks a model.
 
-Mecari reads a sentence of 30 characters in 3.1 ms where chibi-yomi takes 8.2 ms, and takes 182 MB of memory where
-chibi-yomi takes 77 MB (Node.js 22 on an Apple M5, 1,000 sentences, 2026-12-20). chibi-yomi is the default, at a
-quarter of the download. On 17,575 sentences close to chibi-yomi's own training text, the two gave the same phones for
-92%; their accents were not compared. The page in `examples/mecari/` speaks a text with each, side by side.
+[chibi-runtime-lexibit](https://www.npmjs.com/package/chibi-runtime-lexibit) is another, made of
+[LexiBit-Yomi](https://github.com/sizumita/lexibit-yomi) and written and maintained by its author, sizumita, not in this
+repository:
+
+```js
+import { load } from "chibi-runtime/tts";
+import { loadLexiBit } from "chibi-runtime-lexibit";
+
+const speaker = await load("chibi-tts", { reader: await loadLexiBit() });   // { variant: "fast" } for the smaller model
+```
+
+It fetches its model and dictionary from [sizumita/lexibit-yomi](https://huggingface.co/sizumita/lexibit-yomi) at a fixed
+revision, and checks them in the same way. They are under CC BY-SA 4.0, unlike the package's code (Apache-2.0). It speaks
+a character it cannot read, such as 𠮷, as フメイ (0.1.0).
+
+| Reader | Download | A sentence of 30 characters | Memory |
+| --- | --- | --- | --- |
+| chibi-yomi, the default | 7.0 MB | 7.6 ms | 11 MB |
+| Mecari | 25.3 MB | 2.9 ms | 139 MB |
+| LexiBit-Yomi | 2.7 MB | 2.0 ms | 37 MB |
+| LexiBit-Yomi, `fast` | 1.9 MB | 0.9 ms | 28 MB |
+
+The download is the model and its dictionary, and the memory is the WebAssembly module's (Node.js 22 on an Apple M5,
+1,000 sentences, 2026-12-24). On 17,575 sentences close to chibi-yomi's own training text, chibi-yomi and Mecari gave the
+same phones for 92%; their accents were not compared. The page in `examples/readers/` speaks a text with each reader, side
+by side.
 
 ## Development
 

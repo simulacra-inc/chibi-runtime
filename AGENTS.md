@@ -28,6 +28,9 @@ of GGUF, wasm or the browser belongs in a model repository.
   chibi-runtime. It drives the build of Mecari's demo page, whose interface is not a published one, so it is tried
   again with each newer build; `files.mjs` names that build's files and the model, and `tools/mecari.mjs` copies the
   script and the .wasm into `mecari/google/`.
+- chibi-runtime-lexibit, a reader of chibi-tts made of LexiBit-Yomi, is its author's package
+  (github.com/sizumita/lexibit-yomi) and no copy of it is kept here. `examples/readers/`, the page that speaks a text
+  with each reader, takes it from npm at the version its `package.json` names.
 - `target/`, `dist/`, `mecari/google/` and `reference/*/out/` are generated. Model files and audio stay out of Git.
 
 ## GGUF
@@ -90,14 +93,16 @@ of GGUF, wasm or the browser belongs in a model repository.
   model `mecari_prons_pitch`, laid out as on that page, with a README that says which commit and release each is from.
   For a newer build, upload its files as a new commit (never rewrite the history: released packages fetch the older
   revisions), write the revision and the files' sizes and hashes into `mecari/files.mjs`, run `node tools/mecari.mjs`,
-  and try `examples/mecari/`.
+  and try `examples/readers/`.
 - chibi-runtime-mecari is released from `mecari/` as chibi-runtime is, with `npm pack` (which runs `tools/mecari.mjs`)
   and the tarball tried in an empty project with chibi-runtime. Its version goes by the same rule from 0.1.0, its Git
   tag is `mecari-v<version>`. Its peer dependency names the oldest chibi-runtime it works with and no newest one, so
   that a release of chibi-runtime needs none of this package: with `^0.3.0`, npm refused it beside 0.4.0, which had
   changed nothing it uses. It uses `fetchBytes` and `fetchChecked` of the package's root, `layer1` of
   `chibi-runtime/tts`, and the `reader` option of that module's `load`; a release that changes one of these says so
-  and brings a release of this package.
+  and brings a release of this package. chibi-runtime-lexibit uses the same four, with `layer1`'s `long`: before such a
+  release, try it in `examples/readers/` and tell its author what changes. For a newer version of it, raise the version
+  in that folder's `package.json`, try the page, and measure again what the README says of it.
 
 ## Workflow
 
