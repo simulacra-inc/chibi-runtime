@@ -129,15 +129,22 @@ impl<'a> Model<'a> {
     }
 
     /// The tokens of a whole utterance, of samples in -1..1, and the time each stage took.
-    pub fn recognize(&self, samples: &[f32], mut search: Search, now: &dyn Fn() -> f64, see: See) -> (Vec<u32>, Time) {
+    pub fn recognize(&self, samples: &[f32], mut search: Search, now: &dyn Fn() -> f64, see: See) -> Result<(Vec<u32>, Time), String> {
         let start = now();
         let feats = self.frontend.features(&[samples, &vec![0.0; self.config.tail * self.frontend.hop]].concat());
         see("features", &feats);
+        // Running out of memory within the encoder would end the whole wasm module.
+        let bytes = self.encoder.bytes(feats.len() / self.frontend.bands() / 2);
+        let room = usize::try_from(bytes).is_ok_and(|bytes| std::hint::black_box(Vec::<u8>::new()).try_reserve_exact(bytes).is_ok());
+        if !room {
+            return Err(format!("{:.0} s of audio needs {} MB of memory to be recognized at once; give it to a stream",
+                               samples.len() as f64 / 16000.0, bytes / 1_000_000));
+        }
         let heard = now();
         let x = self.encode(&feats, see);
         let encoded = now();
         search.advance(&self.transducer, &x);
-        (search.tokens(&self.transducer).to_vec(), Time { frontend: heard - start, encoder: encoded - heard, search: now() - encoded })
+        Ok((search.tokens(&self.transducer).to_vec(), Time { frontend: heard - start, encoder: encoded - heard, search: now() - encoded }))
     }
 
     pub fn stream(self: &Rc<Self>, search: Search, fillers: Option<bool>) -> Stream<'a> {

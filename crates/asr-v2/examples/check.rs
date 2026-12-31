@@ -62,7 +62,7 @@ fn options(result: &Value, words: &[String]) -> Options {
 fn run(model: &Rc<Model<'static>>, audio: &[f32], block: usize, mode: Mode, options: &Options) -> (Vec<u32>, Vec<String>) {
     let search = model.search(mode, options, &as_written).unwrap();
     if mode == Mode::Full {
-        return (model.recognize(audio, search, &|| 0.0, &mut |_, _| ()).0, Vec::new());
+        return (model.recognize(audio, search, &|| 0.0, &mut |_, _| ()).unwrap().0, Vec::new());
     }
     let mut stream = model.stream(search, options.fillers);
     let partial = audio.chunks(block).flat_map(|block| stream.accept(block, &mut |_, _| ()).unwrap()).collect();
@@ -80,7 +80,7 @@ fn stages(model: &Rc<Model<'static>>, folder: &Path, audio: &[f32], worst: &mut 
         if stage == "encoded" {
             encoded = x.to_vec();
         }
-    });
+    }).unwrap();
     let mut chunks: BTreeMap<String, Vec<f32>> = BTreeMap::new();
     let mut stream = model.stream(model.search(Mode::Stream, &greedy, &as_written).unwrap(), None);
     let mut see = |stage: &str, x: &[f32]| chunks.entry(format!("stream_{stage}")).or_default().extend(x);

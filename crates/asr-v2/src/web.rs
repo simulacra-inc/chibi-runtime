@@ -74,7 +74,8 @@ impl Recognizer {
     pub fn recognize(&self, samples: &[f32], beam: Option<usize>, blank_penalty: Option<f32>, words: Vec<String>,
                      word_score: Option<f64>, fillers: Option<bool>) -> Result<String, JsError> {
         let options = Options { beam, blank_penalty, words, word_score, fillers };
-        let (tokens, time) = self.model.recognize(finite(samples)?, self.search(Mode::Full, &options)?, &|| now(), &mut |_, _| ());
+        let (tokens, time) = self.model.recognize(finite(samples)?, self.search(Mode::Full, &options)?, &|| now(), &mut |_, _| ())
+            .map_err(|e| JsError::new(&e))?;
         let time = serde_json::json!({ "frontend": time.frontend, "encoder": time.encoder, "search": time.search });
         Ok(serde_json::json!({ "text": self.model.text(&tokens, fillers), "tokens": tokens, "time": time }).to_string())
     }

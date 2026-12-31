@@ -115,6 +115,13 @@ impl<'a> Zipformer<'a> {
         }
     }
 
+    /// About the most bytes that `forward` holds for `frames` frames read as one chunk: each head's weights between all of
+    /// them, and 10 KB a frame for the rest, which took 8 (225 s of audio, 2026-12-31).
+    pub fn bytes(&self, frames: usize) -> u64 {
+        let weights = self.stacks.iter().map(|s| s.stack.heads as u64 * (frames.div_ceil(s.stack.downsample) as u64).pow(2) * 4).max();
+        weights.unwrap_or(0) + 10240 * frames as u64
+    }
+
     /// The next [frames, first stack's dim] at 50 frames a second -> [frames / 2 rounded up, last stack's dim]. `see` gets
     /// each stack's output.
     pub fn forward(&self, mut x: Vec<f32>, state: &mut State, see: &mut dyn FnMut(usize, &[f32])) -> Vec<f32> {
