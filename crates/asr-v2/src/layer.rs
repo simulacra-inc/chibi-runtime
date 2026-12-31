@@ -62,7 +62,7 @@ impl<'a> FeedForward<'a> {
     }
 }
 
-/// Attention weights [heads, targets, stride], of which the first `sources` in each row are used.
+/// Attention weights [heads, targets, stride], of which the first `sources` in each row are used: those of the audio.
 struct Weights {
     values: Vec<f32>,
     targets: usize,
@@ -128,29 +128,30 @@ impl<'a> Layer<'a> {
         }
     }
 
-    pub fn forward(&self, x: &mut [f32], distances: &Distances, state: &mut LayerState) {
+    /// The frames of x from `valid` on are padding: computed as the others, but seen by no other frame.
+    pub fn forward(&self, x: &mut [f32], valid: usize, distances: &Distances, state: &mut LayerState) {
         let before = x.to_vec();
-        let weights = self.weigh(x, distances, &mut state.key);
+        let weights = self.weigh(x, valid, distances, &mut state.key);
         self.feedforward[0].add(x);
         self.add_gated(x, &weights, &mut state.gated);
         self.add_attended(0, x, &weights, &mut state.values[0]);
-        self.convolutions[0].add(x, &mut state.convolutions[0]);
+        self.convolutions[0].add(x, valid, &mut state.convolutions[0]);
         self.feedforward[1].add(x);
         bypass(x, &before, self.middle);
         self.add_attended(1, x, &weights, &mut state.values[1]);
-        self.convolutions[1].add(x, &mut state.convolutions[1]);
+        self.convolutions[1].add(x, valid, &mut state.convolutions[1]);
         self.feedforward[2].add(x);
         self.norm.apply(x);
         bypass(x, &before, self.bypass);
     }
 
-    fn weigh(&self, x: &[f32], distances: &Distances, left: &mut Left) -> Weights {
+    fn weigh(&self, x: &[f32], valid: usize, distances: &Distances, left: &mut Left) -> Weights {
         let Stack { heads, query, position, .. } = self.stack;
         let asks = self.asks.apply(x);
         let (width, keys) = (self.asks.outputs, heads * query);
         let keys = left.join(asks.chunks_exact(width).flat_map(|row| &row[keys..2 * keys]).copied().collect());
         let (targets, sources) = (x.len() / self.stack.dim, keys.len() / (heads * query));
-        let stride = sources.next_multiple_of(4);
+        let (stride, seen) = (sources.next_multiple_of(4), sources - targets + valid);
         let spans = sources + targets - 1;
         // [spans, heads · position] -> [heads · position, spans]
         let shifts = columns(&self.position.apply(distances.between(sources, targets)), heads * position, 0, heads * position, spans);
@@ -161,11 +162,11 @@ impl<'a> Layer<'a> {
             let shifts = &shifts[h * position * spans..][..position * spans];
             for (t, row) in scores.chunks_exact_mut(stride).enumerate() {
                 let asked = &asks[t * width + 2 * heads * query + h * position..][..position];
-                add_shifted(asked, shifts, spans, targets - 1 - t, &mut row[..sources]);
-                ops::softmax(&mut row[..sources], 1.0);
+                add_shifted(asked, shifts, spans, targets - 1 - t, &mut row[..seen]);
+                ops::softmax(&mut row[..seen], 1.0);
             }
         }
-        Weights { values, targets, sources, stride }
+        Weights { values, targets, sources: seen, stride }
     }
 
     fn add_attended(&self, n: usize, x: &mut [f32], weights: &Weights, left: &mut Left) {

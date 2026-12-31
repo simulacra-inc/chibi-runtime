@@ -114,12 +114,17 @@ impl<'a> Embed<'a> {
         7 + 2 * self.ahead
     }
 
+    /// The output frames of a whole utterance of `frames` log-mel frames.
+    pub fn frames_of(&self, frames: usize) -> usize {
+        (frames - 7) / 2
+    }
+
     /// The state before any audio: the ConvNeXt block's input counts as zeros.
     pub fn start(&self) -> Left {
         Left::zeros(self.ahead, self.bands * self.channels)
     }
 
-    /// The next log-mel [frames, mels] -> [(frames - reach) / 2, dim], or [(frames - 7) / 2, dim] where the audio `ends`
+    /// The next log-mel [frames, mels] -> [(frames - reach) / 2, dim], or [frames_of(frames), dim] where the audio `ends`
     /// with them and zeros take the place of the frames ahead.
     pub fn forward(&self, mel: &[f32], left: &mut Left, ends: bool) -> Vec<f32> {
         let x = self.small[0].apply(&padded(mel, self.mels, 1, 1), self.mels + 2, STEPS[0], &self.swoosh_r);

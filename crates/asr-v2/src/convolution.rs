@@ -50,13 +50,14 @@ impl<'a> Convolution<'a> {
         Left::zeros(self.kernel / 2, self.dim)
     }
 
-    /// x += the convolution of x [frames, dim].
-    pub fn add(&self, x: &mut [f32], left: &mut Left) {
+    /// x += the convolution of x [frames, dim], whose frames from `valid` on it reads as zeros.
+    pub fn add(&self, x: &mut [f32], valid: usize, left: &mut Left) {
         let (dim, before, frames) = (self.dim, self.kernel / 2, x.len() / self.dim);
         let mut gated = vec![0f32; frames * dim];
         for (line, to) in self.into.apply(x).chunks_exact(2 * dim).zip(gated.chunks_exact_mut(dim)) {
             sigmoid_gate(&line[..dim], &line[dim..], to);
         }
+        gated[valid * dim..].fill(0.0);
         let mut alone = vec![0f32; (frames + 2 * before) * dim];
         alone[before * dim..][..frames * dim].copy_from_slice(&gated);
         let taps: Vec<usize> = (0..self.kernel).map(|k| k * dim).collect();

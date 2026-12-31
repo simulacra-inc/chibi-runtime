@@ -5,6 +5,7 @@
 pub mod config;
 pub mod convolution;
 pub mod embed;
+mod fillers;
 pub mod frontend;
 mod kernels;
 pub mod layer;

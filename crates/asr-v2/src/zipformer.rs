@@ -122,30 +122,33 @@ impl<'a> Zipformer<'a> {
         weights.unwrap_or(0) + 10240 * frames as u64
     }
 
-    /// The next [frames, first stack's dim] at 50 frames a second -> [frames / 2 rounded up, last stack's dim]. `see` gets
-    /// each stack's output.
-    pub fn forward(&self, mut x: Vec<f32>, state: &mut State, see: &mut dyn FnMut(usize, &[f32])) -> Vec<f32> {
+    /// The next [frames, first stack's dim] at 50 frames a second -> [valid / 2 rounded up, last stack's dim]. The frames
+    /// from `valid` on are the padding of a whole utterance. `see` gets each stack's output without them.
+    pub fn forward(&self, mut x: Vec<f32>, valid: usize, state: &mut State, see: &mut dyn FnMut(usize, &[f32])) -> Vec<f32> {
         let mut dim = self.stacks[0].stack.dim;
         for (s, (stack, states)) in self.stacks.iter().zip(&mut state.layers).enumerate() {
             x = resized(x, dim, stack.stack.dim);
             dim = stack.stack.dim;
-            x = stack.forward(x, states, &state.distances);
-            see(s, &x);
+            x = stack.forward(x, valid, states, &state.distances);
+            see(s, &x[..valid * dim]);
         }
-        downsampled(&x, dim, &self.downsample)
+        let mut out = downsampled(&x, dim, &self.downsample);
+        out.truncate(valid.div_ceil(self.downsample.len()) * dim);
+        out
     }
 }
 
 impl Layers<'_> {
-    fn forward(&self, mut x: Vec<f32>, states: &mut [LayerState], distances: &Distances) -> Vec<f32> {
+    fn forward(&self, mut x: Vec<f32>, valid: usize, states: &mut [LayerState], distances: &Distances) -> Vec<f32> {
         let dim = self.stack.dim;
-        let mut run = |x: &mut [f32]| self.layers.iter().zip(&mut *states).for_each(|(layer, state)| layer.forward(x, distances, state));
+        let mut run = |x: &mut [f32], valid| self.layers.iter().zip(&mut *states).for_each(|(layer, state)| layer.forward(x, valid, distances, state));
         let Some((weights, scale)) = &self.slower else {
-            run(&mut x);
+            run(&mut x, valid);
             return x;
         };
         let mut slow = downsampled(&x, dim, weights);
-        run(&mut slow);
+        // A group is the audio's when its first frame is, so the last of them may have padding mixed in.
+        run(&mut slow, valid.div_ceil(weights.len()));
         let mut y = vec![0f32; x.len()];
         for (t, y) in y.chunks_exact_mut(dim).enumerate() {
             y.copy_from_slice(&slow[t / weights.len() * dim..][..dim]);

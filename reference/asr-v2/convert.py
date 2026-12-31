@@ -33,7 +33,7 @@ KEYS = {
     "network.swoosh_l": {"shift": "f32", "slope": "f32", "offset": "f32"},
     "network.swoosh_r": {"shift": "f32", "slope": "f32", "offset": "f32"},
     "stream": {"chunk": "u32", "left": "u32"},
-    "decoding": {"tail": "u32", "beam": "u32", "write_fillers": "bool"},
+    "decoding": {"tail": "u32", "padding": "u32", "beam": "u32", "write_fillers": "bool"},
 }
 STACK = ("dim", "downsample", "layers", "heads", "nonlin_attention", "kernel")
 

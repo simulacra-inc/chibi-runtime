@@ -53,11 +53,14 @@ pub struct Config {
     pub left: usize,
     /// Log-mel frames of silence read after the audio.
     pub tail: usize,
+    /// Log-mel frames of silence after a whole utterance and its tail, read as the padding of a batch.
+    pub padding: usize,
     /// The beam width used when none is asked for.
     pub beam: usize,
     pub searches: Vec<Chosen>,
     pub write_fillers: bool,
     pub tokens: Vec<String>,
+    pub fillers: Vec<String>,
     /// Whether each token writes a filler.
     pub filler: Vec<bool>,
 }
@@ -125,8 +128,8 @@ impl Config {
             word_score: (!scores[i].is_nan()).then_some(scores[i]),
         }).collect();
         let (tokens, fillers) = (g.strings(&key("tokens"))?, g.strings(&key("fillers"))?);
-        if let Some(missing) = fillers.iter().find(|f| !tokens.contains(f)) {
-            return Err(format!("the filler {missing} is not a token"));
+        if let Some(wrong) = fillers.iter().find(|f| f.is_empty() || !tokens.contains(f)) {
+            return Err(format!("the filler {wrong:?} is not a token"));
         }
         let (chunk, left) = (g.usize(&key("stream.chunk"))?, g.usize(&key("stream.left"))?);
         let whole = |frames: usize| network.stacks.iter().map(|s| s.downsample).chain([network.output_downsample]).all(|d| frames.is_multiple_of(d));
@@ -137,10 +140,12 @@ impl Config {
             chunk,
             left,
             tail: g.usize(&key("decoding.tail"))?,
+            padding: g.usize(&key("decoding.padding"))?,
             beam: g.usize(&key("decoding.beam"))?,
             searches,
             write_fillers: g.bool(&key("decoding.write_fillers"))?,
             filler: tokens.iter().map(|t| fillers.contains(t)).collect(),
+            fillers,
             tokens,
             network,
         })

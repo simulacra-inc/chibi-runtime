@@ -6,6 +6,7 @@ use chibi_core::gguf::Gguf;
 
 use crate::config::{Chosen, Config};
 use crate::embed::Embed;
+use crate::fillers::without_spelled;
 use crate::frontend::Frontend;
 use crate::search::Search;
 use crate::transducer::Transducer;
@@ -104,12 +105,17 @@ impl<'a> Model<'a> {
     /// What `tokens` write, with the fillers or without them.
     pub fn text(&self, tokens: &[u32], fillers: Option<bool>) -> String {
         let fillers = fillers.unwrap_or(self.config.write_fillers);
-        tokens.iter().map(|&t| t as usize).filter(|&t| fillers || !self.config.filler[t]).map(|t| self.config.tokens[t].as_str()).collect()
+        let text: String = tokens.iter().map(|&t| t as usize).filter(|&t| fillers || !self.config.filler[t])
+            .map(|t| self.config.tokens[t].as_str()).collect();
+        if fillers { text } else { without_spelled(&text, &self.config.fillers) }
     }
 
-    /// The log-mel [frames, mels] of a whole utterance -> the encoder's output [frames, dim] with full context.
-    pub fn encode(&self, feats: &[f32], see: See) -> Vec<f32> {
+    /// The log-mel [frames, mels] of a whole utterance -> the encoder's output [frames, dim] with full context. The encoder
+    /// reads `padding` frames of silence after them as it did those that filled a batch in training.
+    pub fn encode(&self, mut feats: Vec<f32>, see: See) -> Vec<f32> {
         let (mels, chunk) = (self.frontend.bands(), 2 * self.config.chunk);
+        let valid = self.embed.frames_of(feats.len() / mels);
+        feats.extend(self.silence.repeat(self.config.padding));
         // The convolutions see a few frames, so they read the utterance in chunks, which holds less at a time.
         let (mut left, mut x, mut at) = (self.embed.start(), Vec::new(), 0);
         while feats.len() / mels - at >= chunk + self.embed.reach() {
@@ -117,13 +123,13 @@ impl<'a> Model<'a> {
             at += chunk;
         }
         x.extend(self.embed.forward(&feats[at * mels..], &mut left, true));
-        see("embed", &x);
         let frames = x.len() / self.config.network.stacks[0].dim;
-        self.stacks(x, &mut self.encoder.start(frames, 0), see)
+        self.stacks(x, valid, &mut self.encoder.start(frames, 0), see)
     }
 
-    fn stacks(&self, x: Vec<f32>, state: &mut State, see: See) -> Vec<f32> {
-        let out = self.encoder.forward(x, state, &mut |s, y| see(&format!("stack{s}"), y));
+    fn stacks(&self, x: Vec<f32>, valid: usize, state: &mut State, see: See) -> Vec<f32> {
+        see("embed", &x[..valid * self.config.network.stacks[0].dim]);
+        let out = self.encoder.forward(x, valid, state, &mut |s, y| see(&format!("stack{s}"), y));
         see("encoded", &out);
         out
     }
@@ -134,14 +140,14 @@ impl<'a> Model<'a> {
         let feats = self.frontend.features(&[samples, &vec![0.0; self.config.tail * self.frontend.hop]].concat());
         see("features", &feats);
         // Running out of memory within the encoder would end the whole wasm module.
-        let bytes = self.encoder.bytes(feats.len() / self.frontend.bands() / 2);
+        let bytes = self.encoder.bytes(self.embed.frames_of(feats.len() / self.frontend.bands() + self.config.padding));
         let room = usize::try_from(bytes).is_ok_and(|bytes| std::hint::black_box(Vec::<u8>::new()).try_reserve_exact(bytes).is_ok());
         if !room {
             return Err(format!("{:.0} s of audio needs {} MB of memory to be recognized at once; give it to a stream",
                                samples.len() as f64 / 16000.0, bytes / 1_000_000));
         }
         let heard = now();
-        let x = self.encode(&feats, see);
+        let x = self.encode(feats, see);
         let encoded = now();
         search.advance(&self.transducer, &x);
         Ok((search.tokens(&self.transducer).to_vec(), Time { frontend: heard - start, encoder: encoded - heard, search: now() - encoded }))
@@ -220,8 +226,7 @@ impl Stream<'_> {
         while self.feats.len() >= (chunk + model.embed.reach()) * mels {
             let x = model.embed.forward(&self.feats[..(chunk + model.embed.reach()) * mels], &mut self.embed, false);
             self.feats.drain(..chunk * mels);
-            see("embed", &x);
-            self.search.advance(&model.transducer, &model.stacks(x, &mut self.encoder, see));
+            self.search.advance(&model.transducer, &model.stacks(x, model.config.chunk, &mut self.encoder, see));
             texts.push(self.text());
         }
         texts
