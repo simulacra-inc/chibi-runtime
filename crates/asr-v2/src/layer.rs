@@ -1,13 +1,12 @@
 //! One Zipformer2 layer over frames [frames, dim]. Its attention weights are computed once and used three times.
-use chibi_core::gguf::Gguf;
+use chibi_core::gguf::{Gguf, floats};
+use chibi_core::layer::Linear;
 use chibi_core::ops;
 
 use crate::config::{Network, Stack};
 use crate::convolution::Convolution;
 use crate::kernels::activation::{Swoosh, tanh_gate};
-use crate::kernels::linear::Linear;
 use crate::kernels::product::{add_shifted, product, squared_distance};
-use crate::layout::floats;
 use crate::zipformer::{Distances, Left};
 
 /// Frames that go through a feed-forward module at a time, so that its hidden values stay in the cache.

@@ -1,11 +1,11 @@
 //! The encoder: stacks of layers, all but the first over fewer frames, each of those joined to its input again by a bypass.
 //! A whole utterance is read as one chunk with nothing to its left, so both modes run the same code.
-use chibi_core::gguf::Gguf;
+use chibi_core::gguf::{Gguf, floats};
 use chibi_core::ops;
 
 use crate::config::{Config, Stack};
 use crate::layer::{Layer, LayerState, bypass};
-use crate::layout::{floats, layer_name};
+use crate::layout::layer_name;
 
 /// The last `keep` rows of one module's input, which its next chunk sees to its left.
 pub struct Left {

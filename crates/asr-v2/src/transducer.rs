@@ -1,13 +1,12 @@
 //! The predictor, which sees only the last tokens, and the joiner, which scores every next token for a frame and them.
-use chibi_core::gguf::Gguf;
+use chibi_core::gguf::{Gguf, floats, weights};
+use chibi_core::layer::Linear;
 use chibi_core::linear::row_of;
 use chibi_core::ops;
 use chibi_core::weights::Weights;
 
 use crate::config::Config;
 use crate::kernels::activation::tanh;
-use crate::kernels::linear::Linear;
-use crate::layout::{floats, weights};
 
 pub const BLANK: u32 = 0;
 

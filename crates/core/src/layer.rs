@@ -1,10 +1,8 @@
 //! A linear layer computed as its weights are stored.
-use chibi_core::gguf::Gguf;
-use chibi_core::integer::Matrix;
-use chibi_core::weights::Weights;
-
-use crate::kernels::eight::{BLOCK, Eight};
-use crate::layout::{floats, weights};
+use crate::eight::{BLOCK, Eight};
+use crate::gguf::{Gguf, floats, weights};
+use crate::integer::Matrix;
+use crate::weights::Weights;
 
 enum Stored<'a> {
     Eight(Eight<'a>),

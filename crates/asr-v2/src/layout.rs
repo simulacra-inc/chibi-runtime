@@ -5,8 +5,7 @@
 //! builds its patches. The kernels of the depthwise convolutions are [channels, taps], and a convolution module's
 //! chunkwise_conv_scale [2, channels, taps], all float32, as is every matrix whose inputs are not whole blocks of 32. The
 //! checkpoint's scalars are [1].
-use chibi_core::gguf::{Gguf, shape_text};
-use chibi_core::weights::Weights;
+use chibi_core::gguf::{Gguf, floats};
 
 use crate::config::Stack;
 
@@ -59,19 +58,6 @@ pub fn tensors(stacks: &[Stack]) -> Vec<String> {
 pub fn layer_name(s: usize, stack: &Stack, k: usize) -> String {
     let inner = if stack.downsample > 1 { "encoder." } else { "" };
     format!("encoder.encoders.{s}.{inner}layers.{k}")
-}
-
-/// `name`, which must be float32 of `shape`.
-pub fn floats<'a>(g: &Gguf<'a>, name: &str, shape: &[usize]) -> Result<&'a [f32], String> {
-    weights(g, name, shape)?.as_f32().ok_or_else(|| format!("{name} is not float32"))
-}
-
-pub fn weights<'a>(g: &Gguf<'a>, name: &str, shape: &[usize]) -> Result<Weights<'a>, String> {
-    let t = g.tensors.get(name).ok_or_else(|| format!("the file has no tensor {name}"))?;
-    if t.shape != shape {
-        return Err(format!("{name} is {}, not {}", shape_text(&t.shape), shape_text(shape)));
-    }
-    Ok(t.weights)
 }
 
 /// A float32 [rows, columns] tensor as [columns, rows].

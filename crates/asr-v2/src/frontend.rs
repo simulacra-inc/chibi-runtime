@@ -3,9 +3,9 @@
 //! its samples are cut.
 use std::f64::consts::PI;
 
-use chibi_core::gguf::Gguf;
+use chibi_core::gguf::{Gguf, floats};
 
-use crate::layout::{floats, key};
+use crate::layout::key;
 
 pub struct Frontend {
     pub hop: usize,

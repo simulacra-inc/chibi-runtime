@@ -5,9 +5,8 @@
 //!
 //! With relaxed SIMD the 14 bits are multiplied as two halves of 7 bits and no sign, all that its sum of four products
 //! defines for its second factor. 7 bits alone doubled the encoder's error (chibi-asr-v2's earlier port, 2026-12-30).
-use chibi_core::weights::half;
-
-use crate::kernels::lanes::Lanes;
+use crate::lanes::Lanes;
+use crate::weights::half;
 
 pub const BLOCK: usize = 32;
 /// Bytes of a Q8_0 block: a float16 scale, then the values.
@@ -222,7 +221,7 @@ fn round(x: &[f32; BLOCK], to: &mut Quad, row: usize) -> (f32, f32) {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use chibi_core::weights::Weights;
+    use crate::weights::Weights;
 
     /// Inputs that 14 bits hold exactly give the products of the stored weights, whatever the number of rows and outputs.
     #[test]
