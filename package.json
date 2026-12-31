@@ -1,6 +1,6 @@
 {
   "name": "chibi-runtime",
-  "version": "0.6.0",
+  "version": "0.7.0",
   "description": "The chibi speech and language models in the browser: Japanese speech recognition, speech synthesis, readings and chat, as small WebAssembly modules",
   "license": "Apache-2.0",
   "type": "module",
@@ -13,6 +13,7 @@
   "exports": {
     ".": { "types": "./js/index.d.ts", "default": "./js/index.mjs" },
     "./asr": { "types": "./js/asr.d.ts", "default": "./js/asr.mjs" },
+    "./asr-v2": { "types": "./js/asr-v2.d.ts", "default": "./js/asr-v2.mjs" },
     "./tts": { "types": "./js/tts.d.ts", "default": "./js/tts.mjs" },
     "./yomi": { "types": "./js/yomi.d.ts", "default": "./js/yomi.mjs" },
     "./llm": { "types": "./js/llm.d.ts", "default": "./js/llm.mjs" }
