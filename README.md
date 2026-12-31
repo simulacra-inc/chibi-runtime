@@ -8,8 +8,8 @@
 
 <p align="center">
   <a href="LICENSE"><img alt="License: Apache-2.0" src="assets/badges/license.svg"></a>
-  <img alt="Models: asr, asr-v2, tts, yomi and llm" src="assets/badges/models.svg">
-  <img alt="WebAssembly: 180 to 317 KB per model" src="assets/badges/wasm.svg">
+  <img alt="Models: asr, asr-v2, tts, yomi, llm and maai" src="assets/badges/models.svg">
+  <img alt="WebAssembly: 162 to 323 KB per model" src="assets/badges/wasm.svg">
   <img alt="SIMD on one thread" src="assets/badges/simd.svg">
   <img alt="Rust 2024 edition" src="assets/badges/rust.svg">
 </p>
@@ -30,7 +30,7 @@ replying to 60 prompts, and MaAI hearing 266 s of a conversation. The SIMD colum
 | Model | Weights | Relaxed SIMD | SIMD | Memory | Model file | Module |
 |---|---|---|---|---|---|---|
 | chibi-asr | int8 | 29.7× real time | 20.6× real time | 61.3 MB | 30.0 MB | 302 KB |
-| chibi-asr-v2 | int8 | 48.9× real time | 26.5× real time | 39.9 MB | 29.3 MB | 323 KB |
+| chibi-asr-v2 | int8 | 56.6× real time | 29.0× real time | 39.9 MB | 29.3 MB | 323 KB |
 | chibi-tts with chibi-yomi | int4 | 103.2× real time | 47.2× real time | 10.3 MB | 3.1 MB | 180 KB |
 | chibi-yomi | int4 | 4.4 ms per sentence | 14.2 ms | 11.1 MB | 6.8 MB | 241 KB |
 | chibi-llm | int8 | 16.1 ms per token | 16.3 ms | 88.9 MB | 71.3 MB | 199 KB |
@@ -54,7 +54,7 @@ files and multiplies matrices with weights in float32, float16, int8 or int4. No
 npm install chibi-runtime
 ```
 
-The package holds the six modules (3.2 MB in all). In the browser it needs WebAssembly SIMD; Node.js 22 or later also
+The package holds the six modules (3.1 MB in all). In the browser it needs WebAssembly SIMD; Node.js 22 or later also
 runs it.
 
 ## Quick start
@@ -97,7 +97,7 @@ listener.free();
 `web/asr.worker.mjs` and `web/mic.worklet.js` show a microphone feeding one.
 
 chibi-asr-v2 writes the display text alone, while it is spoken: a `Stream` gives the text so far after every 0.32 s of
-audio, with no need of pauses; in the benchmark above a chunk took about 6 ms:
+audio, with no need of pauses; in the benchmark above a chunk took about 5 ms:
 
 ```js
 import { load as loadAsrV2 } from "chibi-runtime/asr-v2";
@@ -112,8 +112,9 @@ const whole = recognizer.recognize(recording, options).text;     // a whole reco
 
 `recognize` needs memory that grows with the square of the recording's length, 0.1 GB for 45 s and 1.5 GB for 180 s. A
 `Stream` takes a recording of any length in 40 MB. Give `recognize` speech, such as the stretches a voice activity detector
-finds: on audio with none, such as digital silence, a beam often writes a short interjection such as あっ！. A `Stream` and
-greedy search do not.
+finds: on audio with none, such as digital silence or faint noise, a beam often writes a short interjection such as
+あっ！. Greedy search wrote none on 120 such stretches, and a `Stream` wrote one on some of the faint noise, so for a
+microphone without a voice activity detector `beam: 1` is the safer choice.
 
 `chibi-runtime/maai` runs three models of Kyoto University's [MaAI](https://github.com/MaAI-Kyoto/MaAI) that listen to a
 conversation in Japanese between a user and a system, such as a character that chibi-tts speaks for. Every 80 ms they say

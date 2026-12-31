@@ -118,7 +118,7 @@ export default {
       "crate": "maai",
       "repository": "simulacra-inc/maai-v3-small-jp",
       "type": "int8",
-      "revision": null,
+      "revision": "cee894471d2274f3c494980db58c58d46c074e3c",
       "files": [
         {
           "type": "int8",
