@@ -1,14 +1,14 @@
 //! Three convolutions and a ConvNeXt block over time and frequency, which halve the frames, then one vector a frame.
 //! Arrays are [frames, bands, channels].
-use chibi_core::gguf::Gguf;
+use chibi_core::gguf::{Gguf, floats};
+use chibi_core::layer::Linear;
 use chibi_core::ops;
 
 use crate::config::Network;
 use crate::kernels::activation::Swoosh;
-use crate::kernels::linear::Linear;
 use crate::kernels::product::{depthwise, product};
 use crate::layer::Norm;
-use crate::layout::{floats, turned};
+use crate::layout::turned;
 use crate::zipformer::Left;
 
 /// Steps in time and in frequency of the three convolutions, whose kernels are 3 x 3.

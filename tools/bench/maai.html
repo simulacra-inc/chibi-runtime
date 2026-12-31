@@ -1,0 +1,55 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>MaAI bench</title>
+<script type="module">
+// node tools/bench/browser.mjs maai --file model=<model.gguf> --file audio=<dump dir>/audio.bin --file frames=<dump dir>/frames.bin
+//   [--build relaxed] [--out result.json]
+// reference/maai/dump.py writes audio.bin and frames.bin. The conversation is heard once as it is, its values compared with
+// PyTorch's, and once with the system muted, as when only the user speaks. The first 250 steps (20 s) are not timed: the
+// browser compiles the busy code fully only once it has run.
+import { Maai, STEP } from "/js/maai.mjs";
+import { place } from "/js/load.mjs";
+
+const query = new URLSearchParams(location.search);
+const build = query.get("build");
+const WARM = 250;
+const mb = (bytes) => (bytes / 1e6).toFixed(1);
+const at = (sorted, share) => sorted[Math.min(sorted.length - 1, Math.floor(sorted.length * share))].toFixed(2);
+const values = (f) => [f.now, f.future, f.ends, f.speaks, f.voice].flatMap((p) => [p.user, p.system])
+  .concat(f.backchannel, ...f.kinds, f.nods.short, f.nods.long, f.nods.raised);
+
+window.bench = (async () => {
+  const wasm = await import(`/dist/maai/web/${build}/chibi_maai.js`);
+  await wasm.default({ module_or_path: `/dist/maai/web/${build}/chibi_maai_bg.wasm` });
+  const [bytes, audio, wanted] = await Promise.all(["model", "audio", "frames"].map((name) => fetch(query.get(name)).then((r) => r.arrayBuffer())));
+  const start = performance.now();
+  place(wasm, new Uint8Array(bytes));
+  const maai = new Maai(wasm.Maai.from_reserved(), wasm);
+  const loadMs = performance.now() - start;
+  const loadedMB = maai.memoryMB;
+  const samples = Float32Array.from(new Int16Array(audio), (s) => s / 32768);
+  const want = new Float32Array(wanted);
+  const steps = samples.length / 2 / STEP;
+  const [user, system] = [samples.subarray(0, steps * STEP), samples.subarray(steps * STEP)];
+  const lines = [`model ${mb(bytes.byteLength)} MB; ${steps} steps, ${(steps * STEP / 16000).toFixed(0)} s of a conversation; load ${loadMs.toFixed(0)} ms`];
+  const runs = [];
+  for (const [name, other] of [["both heard", system], ["system muted", new Float32Array(system.length)]]) {
+    maai.reset();
+    const times = [];
+    let most = 0;
+    for (let t = 0; t < steps; t++) {
+      const part = (x) => x.subarray(t * STEP, (t + 1) * STEP);
+      const s = performance.now();
+      const frame = maai.step(part(user), part(other));
+      if (t >= WARM) times.push(performance.now() - s);
+      if (other === system) values(frame).forEach((v, i) => { most = Math.max(most, Math.abs(v - want[t * 22 + i])); });
+    }
+    times.sort((a, b) => a - b);
+    runs.push({ name, median: at(times, 0.5), p99: at(times, 0.99), most: at(times, 1), difference: other === system ? most : null });
+    lines.push(`  ${name}: a step in ${at(times, 0.5)} ms (median), ${at(times, 0.99)} (p99), ${at(times, 1)} (most)` +
+               (other === system ? `; the largest difference from PyTorch ${most.toFixed(6)}` : ""));
+  }
+  lines.push(`  wasm memory ${loadedMB.toFixed(1)} MB after load, ${maai.memoryMB.toFixed(1)} MB at the end; heap ${mb(wasm.heap()[0])} MB`);
+  return { lines, build, file_bytes: bytes.byteLength, load_ms: loadMs, loaded_mb: loadedMB, memory_mb: maai.memoryMB, runs, user_agent: navigator.userAgent };
+})();
+</script>

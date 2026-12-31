@@ -1,0 +1,17 @@
+[project]
+name = "reference-maai"
+version = "0"
+description = "Converts MaAI's v3 small checkpoints to a layout-2 GGUF file and dumps what its package computes"
+requires-python = ">=3.11"
+dependencies = ["maai", "chibi-reference"]
+
+[tool.uv]
+package = false
+# What MaAI's microphones, windows and server import, and source.py does not; pyaudio also needs PortAudio to build.
+exclude-dependencies = ["pyaudio", "pyaudiowpatch", "pygame-ce", "pydub", "pyqt5", "pyqt5-qt5", "pyqt5-sip", "pyqtgraph",
+                        "matplotlib", "seaborn", "fastapi"]
+
+[tool.uv.sources]
+# MaAI at the commit whose package is the reference; raising it is a commit of its own.
+maai = { git = "https://github.com/MaAI-Kyoto/MaAI", rev = "f8674462a898624038ecf5975a394b476b07005c" }
+chibi-reference = { path = "../common", editable = true }

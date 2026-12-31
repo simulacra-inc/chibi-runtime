@@ -1,6 +1,6 @@
 <p align="center"><img src="assets/banner.png" alt="chibi-runtime" width="768"></p>
 
-<p align="center">The chibi speech and language models in the browser, as small WebAssembly modules written in Rust.</p>
+<p align="center">The chibi speech and language models, and MaAI's turn-taking, in the browser, as small WebAssembly modules written in Rust.</p>
 
 <p align="center">
   <a href="#benchmarks">Benchmarks</a> · <a href="#install">Install</a> · <a href="#quick-start">Quick start</a> · <a href="#your-own-model">Your own model</a> · <a href="#another-reader">Another reader</a> · <a href="#development">Development</a>
@@ -8,8 +8,8 @@
 
 <p align="center">
   <a href="LICENSE"><img alt="License: Apache-2.0" src="assets/badges/license.svg"></a>
-  <img alt="Models: asr, asr-v2, tts, yomi and llm" src="assets/badges/models.svg">
-  <img alt="WebAssembly: 180 to 317 KB per model" src="assets/badges/wasm.svg">
+  <img alt="Models: asr, asr-v2, tts, yomi, llm and maai" src="assets/badges/models.svg">
+  <img alt="WebAssembly: 162 to 323 KB per model" src="assets/badges/wasm.svg">
   <img alt="SIMD on one thread" src="assets/badges/simd.svg">
   <img alt="Rust 2024 edition" src="assets/badges/rust.svg">
 </p>
@@ -19,8 +19,8 @@ Each npm release pins the Hugging Face revision, size and SHA-256 of every model
 ## Benchmarks
 
 Each model in Chrome on an Apple M5, on one thread: chibi-asr on 500 sentences of JSUT, chibi-asr-v2 streaming the 19
-clips (199 s) of its reference dump with beam search of 8, chibi-tts reading sentences with chibi-yomi, and chibi-llm
-replying to 60 prompts. The SIMD column is for browsers without relaxed SIMD.
+clips (199 s) of its reference dump with beam search of 8, chibi-tts reading sentences with chibi-yomi, chibi-llm
+replying to 60 prompts, and MaAI hearing 266 s of a conversation. The SIMD column is for browsers without relaxed SIMD.
 
 <table><tr>
 <td><img src="assets/benchmarks-speed.png" alt="Times faster than real time in the browser" width="420"></td>
@@ -30,13 +30,15 @@ replying to 60 prompts. The SIMD column is for browsers without relaxed SIMD.
 | Model | Weights | Relaxed SIMD | SIMD | Memory | Model file | Module |
 |---|---|---|---|---|---|---|
 | chibi-asr | int8 | 29.7× real time | 20.6× real time | 61.3 MB | 30.0 MB | 302 KB |
-| chibi-asr-v2 | int8 | 48.9× real time | 26.5× real time | 39.9 MB | 29.3 MB | 317 KB |
+| chibi-asr-v2 | int8 | 56.6× real time | 29.0× real time | 39.9 MB | 29.3 MB | 323 KB |
 | chibi-tts with chibi-yomi | int4 | 103.2× real time | 47.2× real time | 10.3 MB | 3.1 MB | 180 KB |
 | chibi-yomi | int4 | 4.4 ms per sentence | 14.2 ms | 11.1 MB | 6.8 MB | 241 KB |
 | chibi-llm | int8 | 16.1 ms per token | 16.3 ms | 88.9 MB | 71.3 MB | 199 KB |
+| MaAI v3 small | int8 | 3.3 ms per 80 ms | 5.5 ms | 46.4 MB | 17.3 MB | 162 KB |
 
 Times faster than real time is the length of the audio divided by the time it took. chibi-asr's includes the half second
 of silence it reads on each side of an utterance, and chibi-llm reads a prompt at 1.16 ms per token (1.87 ms with SIMD).
+A step of MaAI takes 2.3 ms (3.7 ms with SIMD) while one side is muted.
 
 ## Architecture
 
@@ -52,7 +54,7 @@ files and multiplies matrices with weights in float32, float16, int8 or int4. No
 npm install chibi-runtime
 ```
 
-The package holds the five modules (2.8 MB in all). In the browser it needs WebAssembly SIMD; Node.js 22 or later also
+The package holds the six modules (3.1 MB in all). In the browser it needs WebAssembly SIMD; Node.js 22 or later also
 runs it.
 
 ## Quick start
@@ -95,7 +97,7 @@ listener.free();
 `web/asr.worker.mjs` and `web/mic.worklet.js` show a microphone feeding one.
 
 chibi-asr-v2 writes the display text alone, while it is spoken: a `Stream` gives the text so far after every 0.32 s of
-audio, with no need of pauses; in the benchmark above a chunk took about 6 ms:
+audio, with no need of pauses; in the benchmark above a chunk took about 5 ms:
 
 ```js
 import { load as loadAsrV2 } from "chibi-runtime/asr-v2";
@@ -110,8 +112,27 @@ const whole = recognizer.recognize(recording, options).text;     // a whole reco
 
 `recognize` needs memory that grows with the square of the recording's length, 0.1 GB for 45 s and 1.5 GB for 180 s. A
 `Stream` takes a recording of any length in 40 MB. Give `recognize` speech, such as the stretches a voice activity detector
-finds: on audio with none, such as digital silence, a beam often writes a short interjection such as あっ！. A `Stream` and
-greedy search do not.
+finds: on audio with none, such as digital silence or faint noise, a beam often writes a short interjection such as
+あっ！. Greedy search wrote none on 120 such stretches, and a `Stream` wrote one on some of the faint noise, so for a
+microphone without a voice activity detector `beam: 1` is the safer choice.
+
+`chibi-runtime/maai` runs three models of Kyoto University's [MaAI](https://github.com/MaAI-Kyoto/MaAI) that listen to a
+conversation in Japanese between a user and a system, such as a character that chibi-tts speaks for. Every 80 ms they say
+whose turn it is, when the system would say a backchannel such as うん and of which kind, and when it would nod:
+
+```js
+import { load as loadMaai, STEP } from "chibi-runtime/maai";
+
+const maai = await loadMaai("maai");                 // int8, 17.3 MB
+const frame = maai.step(user, system);               // STEP samples (80 ms at 16 kHz) of each, Float32Array in -1..1
+if (frame.now.system > 0.5) speak();                 // the system's share of the speech expected in the next 0.72 s
+if (frame.backchannel > 0.3) sayUn();                // that a backchannel fits in half a second
+maai.reset();                                        // the next conversation
+```
+
+The models look back over 30 s, so every 80 ms goes through `step`, with zeros for whoever is silent or muted. The
+thresholds are the app's to tune. `js/maai.d.ts` says what each value of a frame is, and
+[MaAI's card](https://huggingface.co/maai-kyoto/vap_bc_type_jp) describes the eight kinds of backchannel.
 
 To serve the files from your own server, download them in the layout of the Hugging Face repositories, at the revision
 `catalog` gives for each, and pass the folder as `base`. Every file a model needs then comes from there, chibi-yomi's
@@ -126,7 +147,8 @@ hf download simulacra-inc/chibi-yomi chibi-runtime/chibi-yomi-int4.gguf words.ts
 const speaker = await loadTts("chibi-tts", { base: "/models" });
 ```
 
-`hub` names a mirror of Hugging Face with the same paths and API instead.
+`hub` names a mirror of Hugging Face with the same paths and API instead. An app that serves one file at an address of its
+own passes that as `url`, and `resolve(name).file` of the package's root gives the size and SHA-256 it must have.
 
 ## Your own words
 
@@ -259,10 +281,14 @@ The page lists the model files written in `models.local.json`, which stays out o
 
 The build of a release's tag gives the same bytes as its npm package, from 0.3.0 on: `diff -r` its `dist/` with the
 package's to check. [reference/](reference/) converts the checkpoints of the model repositories and compares the runtimes
-with their Python packages. With float32 files the runtimes give the same texts, readings, durations and replies.
+with their Python packages. With float32 files the runtimes give the same texts, readings, durations and replies, and
+MaAI's values to within 0.0001; its int8 file is within 0.02 of them.
 
 ## Acknowledgements
 
+- [MaAI](https://github.com/MaAI-Kyoto/MaAI) (MIT), whose models of turn-taking, backchannels and nods `chibi-runtime/maai`
+  runs, and the encoder they share, of [CPC_audio](https://github.com/facebookresearch/CPC_audio) (MIT). MaAI's README
+  names the papers to cite.
 - The model files use the [GGUF](https://github.com/ggml-org/ggml/blob/master/docs/gguf.md) format of ggml (MIT) and its
   Q8_0 and Q4_1 blocks.
 - [wasm-bindgen](https://github.com/wasm-bindgen/wasm-bindgen) and [serde_json](https://github.com/serde-rs/json) (MIT or
@@ -272,4 +298,5 @@ with their Python packages. With float32 files the runtimes give the same texts,
 
 ## License
 
-The code is under the Apache License 2.0 ([LICENSE](LICENSE)). Each model's weights have the license of its repository.
+The code is under the Apache License 2.0 ([LICENSE](LICENSE)). Each model's weights have the license of its repository;
+MaAI's and its encoder's are under the MIT License.

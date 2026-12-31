@@ -1,5 +1,5 @@
 //! Zipformer's activations over whole arrays.
-use super::lanes::Lanes;
+use chibi_core::lanes::Lanes;
 
 /// log(1 + z) / z for z in 0..=1 within 3.3e-8, a minimax polynomial.
 const LOG1P: [f32; 8] = [0.999_996_4, -0.499_874_06, 0.331_798_26, -0.240_730_76, 0.167_647_87, -0.095_322_505, 0.036_084_53,

@@ -1,10 +1,11 @@
 // Writes js/catalog.mjs, the files the npm package fetches by name, as speech.cpp's tools/catalog does for its releases.
 //
 //   node tools/catalog.mjs stage <dir> asr=<checkpoint> asr-v2=<checkpoint> tts=<checkpoint> yomi=<checkpoint> llm=<checkpoint>
+//     maai=<checkpoints>
 //   node tools/catalog.mjs pin [<name>...]
 //
 // stage converts each checkpoint named on the command line with reference/<model>/convert.py into
-// <dir>/chibi-<model>/chibi-runtime/chibi-<model>-<int8|int4>.gguf, the folder `hf upload` puts under chibi-runtime/ of
+// <dir>/<name>/chibi-runtime/<name>-<int8|int4>.gguf, the folder `hf upload` puts under chibi-runtime/ of
 // the model's Hugging Face repository, and writes each file's size and SHA-256 into the catalog; chibi-yomi's words.tsv
 // is the pinned chibi-yomi package's, which the chibi-yomi repository uploads. pin then reads each repository on Hugging
 // Face at its main revision, refuses a file that is missing or differs from the catalog, and writes the revision, so a
@@ -24,6 +25,7 @@ const MODELS = [
   { name: "chibi-tts", crate: "tts", repository: "simulacra-inc/chibi-tts", type: "int4", types: ["int8", "int4"] },
   { name: "chibi-yomi", crate: "yomi", repository: "simulacra-inc/chibi-yomi", type: "int4", types: ["int8", "int4"], words: true },
   { name: "chibi-llm", crate: "llm", repository: "simulacra-inc/chibi-llm", type: "int8", types: ["int8", "int4"] },
+  { name: "maai", crate: "maai", repository: "simulacra-inc/maai-v3-small-jp", type: "int8", types: ["int8"] },
 ];
 
 const sha256 = (bytes) => createHash("sha256").update(bytes).digest("hex");

@@ -210,6 +210,19 @@ pub fn shape_text(shape: &[usize]) -> String {
     shape.iter().map(usize::to_string).collect::<Vec<_>>().join(" x ")
 }
 
+/// `name`, which must be float32 of `shape`.
+pub fn floats<'a>(g: &Gguf<'a>, name: &str, shape: &[usize]) -> Result<&'a [f32], String> {
+    weights(g, name, shape)?.as_f32().ok_or_else(|| format!("{name} is not float32"))
+}
+
+pub fn weights<'a>(g: &Gguf<'a>, name: &str, shape: &[usize]) -> Result<Weights<'a>, String> {
+    let t = g.tensors.get(name).ok_or_else(|| format!("the file has no tensor {name}"))?;
+    if t.shape != shape {
+        return Err(format!("{name} is {}, not {}", shape_text(&t.shape), shape_text(shape)));
+    }
+    Ok(t.weights)
+}
+
 fn stored_size(name: &str, kind: u32, count: usize) -> Result<usize, String> {
     let blocks = || if count.is_multiple_of(BLOCK) { Ok(count / BLOCK) } else { Err(format!("{name} is not a whole number of blocks")) };
     match kind {

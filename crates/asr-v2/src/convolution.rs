@@ -1,13 +1,13 @@
 //! A layer's convolution over time, which was trained to run in chunks: a causal kernel sees the frames before, and a second
 //! one, twice as wide, sees only its own chunk and is scaled near the chunk's edges.
-use chibi_core::gguf::Gguf;
+use chibi_core::gguf::{Gguf, floats};
+use chibi_core::layer::Linear;
 use chibi_core::ops;
 
 use crate::config::{Network, Stack};
 use crate::kernels::activation::{Swoosh, sigmoid_gate};
-use crate::kernels::linear::Linear;
 use crate::kernels::product::depthwise;
-use crate::layout::{floats, turned};
+use crate::layout::turned;
 use crate::zipformer::Left;
 
 pub struct Convolution<'a> {

@@ -1,6 +1,9 @@
+pub mod eight;
 pub mod fastmath;
 pub mod gguf;
 pub mod integer;
+pub mod lanes;
+pub mod layer;
 pub mod linear;
 pub mod memory;
 pub mod npy;

@@ -1,5 +1,5 @@
 //! Products whose two sides are both computed, as attention's are, and depthwise convolutions.
-use super::lanes::Lanes;
+use chibi_core::lanes::Lanes;
 
 /// y[r][o] += Σ_i x[r][i] · w[i][o] for `width` outputs, a multiple of 4. Row r of x, of w and of y starts at r · xs, r · ws
 /// and r · ys. Rows of x may overlap, as a convolution's patches do.
