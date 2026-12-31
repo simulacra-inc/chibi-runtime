@@ -1,6 +1,6 @@
 // Writes js/catalog.mjs, the files the npm package fetches by name, as speech.cpp's tools/catalog does for its releases.
 //
-//   node tools/catalog.mjs stage <dir> asr=<checkpoint> tts=<checkpoint> yomi=<checkpoint> llm=<checkpoint>
+//   node tools/catalog.mjs stage <dir> asr=<checkpoint> asr-v2=<checkpoint> tts=<checkpoint> yomi=<checkpoint> llm=<checkpoint>
 //   node tools/catalog.mjs pin [<name>...]
 //
 // stage converts each checkpoint named on the command line with reference/<model>/convert.py into
@@ -20,6 +20,7 @@ const WEIGHTS = { int8: "q8", int4: "q4" };
 // What a person chose: each model's name, crate, repository, the type its name alone means, and its files.
 const MODELS = [
   { name: "chibi-asr", crate: "asr", repository: "simulacra-inc/chibi-asr", type: "int8", types: ["int8", "int4"] },
+  { name: "chibi-asr-v2", crate: "asr-v2", repository: "simulacra-inc/chibi-asr-v2", type: "int8", types: ["int8", "int4"] },
   { name: "chibi-tts", crate: "tts", repository: "simulacra-inc/chibi-tts", type: "int4", types: ["int8", "int4"] },
   { name: "chibi-yomi", crate: "yomi", repository: "simulacra-inc/chibi-yomi", type: "int4", types: ["int8", "int4"], words: true },
   { name: "chibi-llm", crate: "llm", repository: "simulacra-inc/chibi-llm", type: "int8", types: ["int8", "int4"] },

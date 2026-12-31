@@ -2,12 +2,14 @@
 <meta charset="utf-8">
 <title>chibi-runtime package</title>
 <script type="module">
-// node tools/bench/browser.mjs package --file asr=<chibi-asr-int8.gguf> --file tts=<chibi-tts-int4.gguf>
-//   --file yomi=<chibi-yomi-int4.gguf> --file words=<words.tsv> --file llm=<chibi-llm-int8.gguf> --file audio=<16 kHz WAVE>
+// node tools/bench/browser.mjs package --file asr=<chibi-asr-int8.gguf> --file asr-v2=<chibi-asr-v2-int8.gguf>
+//   --file tts=<chibi-tts-int4.gguf> --file yomi=<chibi-yomi-int4.gguf> --file words=<words.tsv> --file llm=<chibi-llm-int8.gguf>
+//   --file audio=<16 kHz WAVE>
 // Each model through the npm package's modules, by the catalog's names: loaded once from /files/ and once more, which
 // Cache Storage answers, with the time each load took and what each model makes of one input.
 import { fetchText } from "/js/index.mjs";
 import { load as loadAsr } from "/js/asr.mjs";
+import { load as loadAsrV2 } from "/js/asr-v2.mjs";
 import { load as loadLlm } from "/js/llm.mjs";
 import { load as loadTts } from "/js/tts.mjs";
 import { load as loadYomi } from "/js/yomi.mjs";
@@ -30,6 +32,10 @@ window.bench = (async () => {
   const pcm = new Uint8Array(await (await fetch("/files/audio")).arrayBuffer()).slice(44);
   const recognizer = await twice("chibi-asr", () => loadAsr("chibi-asr", { url: "/files/asr" }));
   lines.push(`  ${JSON.parse(recognizer.recognize(new Int16Array(pcm.buffer))).sel}`);
+  const streaming = await twice("chibi-asr-v2", () => loadAsrV2("chibi-asr-v2", { url: "/files/asr-v2" }));
+  const stream = streaming.stream();
+  stream.accept(new Int16Array(pcm.buffer));
+  lines.push(`  ${stream.finish()}`);
   const words = await fetchText("chibi-yomi:words", { url: "/files/words" });
   const reader = await twice("chibi-yomi", () => loadYomi("chibi-yomi", { url: "/files/yomi", words }));
   lines.push(`  ${JSON.parse(reader.read("mailで今日はいい天気ですねと送った。")).tokens}`);

@@ -50,7 +50,7 @@ files and multiplies matrices with weights in float32, float16, int8 or int4. No
 npm install chibi-runtime
 ```
 
-The package holds the four modules (1.9 MB in all). In the browser it needs WebAssembly SIMD; Node.js 22 or later also
+The package holds the five modules (2.7 MB in all). In the browser it needs WebAssembly SIMD; Node.js 22 or later also
 runs it.
 
 ## Quick start
@@ -91,6 +91,24 @@ listener.free();
 
 `partial` is the text so far of the utterance being spoken. `js/asr.d.ts` says what an utterance holds, and
 `web/asr.worker.mjs` and `web/mic.worklet.js` show a microphone feeding one.
+
+chibi-asr-v2 writes the display text alone, while it is spoken: a `Stream` gives the text so far after every 0.32 s of
+audio, with no need of pauses. Its model file is not on Hugging Face yet, so `load` takes the file's bytes, a `url` or a
+`base`:
+
+```js
+import { load as loadAsrV2 } from "chibi-runtime/asr-v2";
+
+const recognizer = await loadAsrV2("chibi-asr-v2", { url: "/models/chibi-asr-v2-int8.gguf" });
+const options = { beam: 8, words: ["逆瀬川"], fillers: false };   // all optional: 1 is greedy; words to prefer; no えー、
+const stream = recognizer.stream(options);
+for (const text of stream.accept(samples)) show(text);           // samples: any number, Int16Array or Float32Array
+const text = stream.finish();                                    // when the audio ends
+const whole = recognizer.recognize(recording, options).text;     // a whole recording at once, more accurately
+```
+
+`recognize` needs memory that grows with the square of the recording's length, 0.1 GB for 45 s and 1.5 GB for 180 s. A
+`Stream` takes a recording of any length in 40 MB.
 
 To serve the files from your own server, download them in the layout of the Hugging Face repositories, at the revision
 `catalog` gives for each, and pass the folder as `base`. Every file a model needs then comes from there, chibi-yomi's

@@ -1,0 +1,101 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>chibi-asr-v2 bench</title>
+<script type="module">
+// node tools/bench/browser.mjs asr-v2 --file model=<model.gguf> --file audio=<dump dir>/audio.bin --file meta=<dump dir>/audio.json
+//   [--build relaxed] [--param beams=1,8] [--param words=1] [--param rounds=N] [--out result.json]
+// reference/asr-v2/dump.py writes audio.bin and audio.json. Every clip is recognized whole and streamed, 0.1 s at a time, at
+// each beam width of `beams`, with the words when `words` is 1, and the texts are compared with PyTorch's.
+import { Recognizer } from "/js/asr-v2.mjs";
+import { place } from "/js/load.mjs";
+
+const query = new URLSearchParams(location.search);
+const build = query.get("build");
+const beams = (query.get("beams") ?? "1,8").split(",").map(Number);
+const given = query.get("words") === "1";
+const rounds = Number(query.get("rounds") ?? "3");
+const BLOCK = 1600;
+const STAGES = ["frontend", "encoder", "search"];
+const median = (xs) => [...xs].sort((a, b) => a - b)[xs.length >> 1];
+const sum = (xs) => xs.reduce((a, b) => a + b, 0);
+const mb = (bytes) => (bytes / 1e6).toFixed(1);
+
+function full(recognizer, clip, options) {
+  const out = recognizer.recognize(clip, options);
+  return { text: out.text, tokens: out.tokens, time: out.time };
+}
+
+// Each chunk's time is what a page waits for its text.
+function streamed(recognizer, clip, options) {
+  const stream = recognizer.stream(options);
+  const partial = [];
+  const chunks = [];
+  for (let at = 0; at < clip.length; at += BLOCK) {
+    const start = performance.now();
+    const texts = stream.accept(clip.subarray(at, at + BLOCK));
+    if (texts.length) chunks.push(performance.now() - start);
+    partial.push(...texts);
+  }
+  const start = performance.now();
+  const text = stream.finish();
+  const finish = performance.now() - start;
+  const tokens = Array.from(stream.stream.tokens());
+  stream.free();
+  return { text, tokens, partial, chunks, finish };
+}
+
+const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+
+window.bench = (async () => {
+  const wasm = await import(`/dist/asr-v2/web/${build}/chibi_asr_v2.js`);
+  await wasm.default({ module_or_path: `/dist/asr-v2/web/${build}/chibi_asr_v2_bg.wasm` });
+  const memoryBefore = wasm.wasm_memory().buffer.byteLength;
+  const [bytes, meta, audio] = await Promise.all([
+    fetch(query.get("model")).then((r) => r.arrayBuffer()),
+    fetch(query.get("meta")).then((r) => r.json()),
+    fetch(query.get("audio")).then((r) => r.arrayBuffer()).then((b) => new Int16Array(b)),
+  ]);
+  const start = performance.now();
+  place(wasm, new Uint8Array(bytes));
+  const recognizer = new Recognizer(wasm.Recognizer.from_reserved());
+  const loadMs = performance.now() - start;
+  const heapLoaded = wasm.heap()[0];
+  const clips = meta.off.slice(1).map((end, i) => audio.subarray(meta.off[i], end));
+  const seconds = audio.length / 16000;
+  const lines = [
+    `model ${mb(bytes.byteLength)} MB, tensors ${recognizer.recognizer.kinds()}; ${clips.length} clips, ${seconds.toFixed(0)} s of audio`,
+    `  load ${loadMs.toFixed(0)} ms; heap ${mb(heapLoaded)} MB after load`,
+  ];
+  const runs = [];
+  for (const [mode, run] of [["stream", streamed], ["full", full]]) {
+    for (const beam of beams) {
+      const wanted = meta.results.map((all) => all.find((r) => r.mode === mode && r.beam === beam && r.words === given));
+      const options = wanted.map((w) => ({ beam, words: given ? meta.words : [], wordScore: w.word_score ?? undefined, fillers: true }));
+      wasm.reset_peak();
+      const walls = [];
+      let rows;
+      // The browser compiles the busy code fully only once it has run, so the first round is not timed.
+      for (let round = 0; round <= rounds; round++) {
+        const s = performance.now();
+        rows = clips.map((clip, i) => run(recognizer, clip, options[i]));
+        if (round > 0) walls.push(performance.now() - s);
+      }
+      const agree = rows.filter((r, i) => same(r.tokens, wanted[i].tokens) && r.text === wanted[i].text
+                                       && (mode === "full" || same(r.partial, wanted[i].partial))).length;
+      const rtf = median(walls) / 1000 / seconds;
+      const result = { mode, beam, words: given, rtf, agree, clips: rows.length, heap_peak: wasm.heap()[1], rows };
+      runs.push(result);
+      const chunks = mode === "stream" ? rows.flatMap((r) => r.chunks) : null;
+      const detail = chunks
+        ? `a chunk's text after ${median(chunks).toFixed(1)} ms (median), ${Math.max(...chunks).toFixed(1)} ms (most), finish ${median(rows.map((r) => r.finish)).toFixed(1)} ms`
+        : STAGES.map((k) => `${k} ${(sum(rows.map((r) => r.time[k])) / seconds).toFixed(2)}`).join(", ") + " ms per second of audio";
+      lines.push(`  ${mode}, beam ${beam}${given ? ", words" : ""}: RTF ${rtf.toFixed(4)}, ${(1 / rtf).toFixed(1)} times real time; ` +
+                 `${agree} / ${rows.length} the same as PyTorch; heap peak ${mb(result.heap_peak)} MB; ${detail}`);
+    }
+  }
+  const memoryAfter = wasm.wasm_memory().buffer.byteLength;
+  lines.push(`  wasm memory ${mb(memoryBefore)} MB before the model, ${mb(memoryAfter)} MB at the end`);
+  return { lines, build, file_bytes: bytes.byteLength, load_ms: loadMs, heap_loaded: heapLoaded, memory_after: memoryAfter,
+           audio_seconds: seconds, runs, user_agent: navigator.userAgent };
+})();
+</script>

@@ -24,6 +24,27 @@ export default {
       ]
     },
     {
+      "name": "chibi-asr-v2",
+      "crate": "asr-v2",
+      "repository": "simulacra-inc/chibi-asr-v2",
+      "type": "int8",
+      "revision": null,
+      "files": [
+        {
+          "type": "int8",
+          "file": "chibi-runtime/chibi-asr-v2-int8.gguf",
+          "size": 29267360,
+          "sha256": "4f5d4c9b4502eb275723ccc3f7c9e0ed852ed40d58d75b60932546e8f8f6de11"
+        },
+        {
+          "type": "int4",
+          "file": "chibi-runtime/chibi-asr-v2-int4.gguf",
+          "size": 18718048,
+          "sha256": "7ddee365e2c2abbadfc93fb1076381bca938e8a9c4486ded448da890a5389c76"
+        }
+      ]
+    },
+    {
       "name": "chibi-tts",
       "crate": "tts",
       "repository": "simulacra-inc/chibi-tts",

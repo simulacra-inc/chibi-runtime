@@ -1,10 +1,10 @@
 # AGENTS.md
 
-Rust runtimes that run the chibi models (chibi-asr, chibi-tts, chibi-yomi, chibi-llm) in the browser as WebAssembly with
-SIMD, on one thread. Each model repository trains its model and gives checkpoints (`model.safetensors` and a `config.json`
-with every constant) and a Python package that is the reference for what the model computes, text processing included.
-This repository converts the checkpoints to its own GGUF form, runs them, and checks them against that reference. Nothing
-of GGUF, wasm or the browser belongs in a model repository.
+Rust runtimes that run the chibi models (chibi-asr, chibi-asr-v2, chibi-tts, chibi-yomi, chibi-llm) in the browser as
+WebAssembly with SIMD, on one thread. Each model repository trains its model and gives checkpoints (`model.safetensors`
+and a `config.json` with every constant) and a Python package that is the reference for what the model computes, text
+processing included. This repository converts the checkpoints to its own GGUF form, runs them, and checks them against
+that reference. Nothing of GGUF, wasm or the browser belongs in a model repository.
 
 ## Layout
 
@@ -18,9 +18,11 @@ of GGUF, wasm or the browser belongs in a model repository.
   keys and tensors, `src/web.rs` its wasm interface, and `examples/check.rs` (`--example check-<model>`) comparing it with
   the dumps.
 - `js/` is the npm package chibi-runtime (with `dist/`, as `package.json` lists): `catalog.mjs` names each model's files
-  on Hugging Face with their size and SHA-256, `fetch.mjs` fetches and checks them, and `asr.mjs`, `tts.mjs`, `yomi.mjs`
-  and `llm.mjs` each load one model. `layer1.mjs` is a port of `crates/yomi/src/layer1.rs`: a change to either changes
-  the other in the same commit, and `tools/check/layer1.mjs` compares the two and writes `test/layer1.json`.
+  on Hugging Face with their size and SHA-256, `fetch.mjs` fetches and checks them, and `asr.mjs`, `asr-v2.mjs`,
+  `tts.mjs`, `yomi.mjs` and `llm.mjs` each load one model. `layer1.mjs` is a port of `crates/yomi/src/layer1.rs`: a
+  change to either changes the other in the same commit, and `tools/check/layer1.mjs` compares the two and writes
+  `test/layer1.json`.
+- chibi-asr and chibi-asr-v2 are two models, each with its crate, reference and module; they share only `crates/core`.
 - `web/` is the page that tries the models, `examples/` holds pages that show one use, and `tools/` builds, serves,
   measures and writes the catalog. The figures and badges in `assets/` are drawn outside the repository.
 - `mecari/` is the npm package chibi-runtime-mecari, Google's Mecari as a reader of chibi-tts; `mecari/AGENTS.md` says how
@@ -68,7 +70,7 @@ of GGUF, wasm or the browser belongs in a model repository.
   npm package fetches them at the revision it was checked with:
 
   ```sh
-  node tools/catalog.mjs stage <dir> asr=<checkpoint> tts=<checkpoint> yomi=<checkpoint> llm=<checkpoint>
+  node tools/catalog.mjs stage <dir> asr=<checkpoint> asr-v2=<checkpoint> tts=<checkpoint> yomi=<checkpoint> llm=<checkpoint>
   hf upload simulacra-inc/chibi-asr <dir>/chibi-asr/chibi-runtime chibi-runtime     # and each other model
   node tools/catalog.mjs pin
   node tools/bench/browser.mjs package --file ...                                  # the staged files, by name
