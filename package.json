@@ -1,7 +1,7 @@
 {
   "name": "chibi-runtime",
   "version": "0.7.0",
-  "description": "The chibi speech and language models in the browser: Japanese speech recognition, speech synthesis, readings and chat, as small WebAssembly modules",
+  "description": "The chibi speech and language models in the browser: Japanese speech recognition, speech synthesis, readings, chat and turn-taking, as small WebAssembly modules",
   "license": "Apache-2.0",
   "type": "module",
   "repository": {
@@ -9,14 +9,15 @@
     "url": "git+https://github.com/simulacra-inc/chibi-runtime.git"
   },
   "homepage": "https://github.com/simulacra-inc/chibi-runtime",
-  "keywords": ["webassembly", "wasm", "speech-recognition", "text-to-speech", "japanese", "llm", "gguf"],
+  "keywords": ["webassembly", "wasm", "speech-recognition", "text-to-speech", "japanese", "llm", "turn-taking", "backchannel", "gguf"],
   "exports": {
     ".": { "types": "./js/index.d.ts", "default": "./js/index.mjs" },
     "./asr": { "types": "./js/asr.d.ts", "default": "./js/asr.mjs" },
     "./asr-v2": { "types": "./js/asr-v2.d.ts", "default": "./js/asr-v2.mjs" },
     "./tts": { "types": "./js/tts.d.ts", "default": "./js/tts.mjs" },
     "./yomi": { "types": "./js/yomi.d.ts", "default": "./js/yomi.mjs" },
-    "./llm": { "types": "./js/llm.d.ts", "default": "./js/llm.mjs" }
+    "./llm": { "types": "./js/llm.d.ts", "default": "./js/llm.mjs" },
+    "./maai": { "types": "./js/maai.d.ts", "default": "./js/maai.mjs" }
   },
   "files": [
     "js/",

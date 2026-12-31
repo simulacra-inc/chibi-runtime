@@ -4,13 +4,14 @@
 <script type="module">
 // node tools/bench/browser.mjs package --file asr=<chibi-asr-int8.gguf> --file asr-v2=<chibi-asr-v2-int8.gguf>
 //   --file tts=<chibi-tts-int4.gguf> --file yomi=<chibi-yomi-int4.gguf> --file words=<words.tsv> --file llm=<chibi-llm-int8.gguf>
-//   --file audio=<16 kHz WAVE>
+//   --file maai=<maai-int8.gguf> --file audio=<16 kHz WAVE>
 // Each model through the npm package's modules, by the catalog's names: loaded once from /files/ and once more, which
 // Cache Storage answers, with the time each load took and what each model makes of one input.
 import { fetchText } from "/js/index.mjs";
 import { load as loadAsr } from "/js/asr.mjs";
 import { load as loadAsrV2 } from "/js/asr-v2.mjs";
 import { load as loadLlm } from "/js/llm.mjs";
+import { load as loadMaai, STEP } from "/js/maai.mjs";
 import { load as loadTts } from "/js/tts.mjs";
 import { load as loadYomi } from "/js/yomi.mjs";
 
@@ -44,6 +45,11 @@ window.bench = (async () => {
   lines.push(`  ${(spoken.audio.length / spoken.sampleRate).toFixed(2)} s of audio at ${spoken.sampleRate} Hz`);
   const chat = await twice("chibi-llm", () => loadLlm("chibi-llm", { url: "/files/llm", seed: 1 }));
   lines.push(`  ${chat.reply(CARD, [{ role: "user", content: "おはよう、ミオ。" }], { greedy: true })}`);
+  const maai = await twice("maai", () => loadMaai("maai", { url: "/files/maai" }));
+  const user = Float32Array.from(new Int16Array(pcm.buffer), (s) => s / 32768);
+  const [voices, silence] = [[], new Float32Array(STEP)];
+  for (let at = 0; at + STEP <= user.length; at += STEP) voices.push(maai.step(user.subarray(at, at + STEP), silence).voice.user);
+  lines.push(`  the user speaks in ${voices.filter((v) => v > 0.5).length} of ${voices.length} steps`);
   return { lines, cached: (await (await caches.open("chibi-runtime")).keys()).map((r) => r.url), user_agent: navigator.userAgent };
 })();
 </script>

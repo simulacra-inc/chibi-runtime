@@ -112,6 +112,21 @@ export default {
           "sha256": "5730963c97b7448e2505051c3c75bed2f5f8b15f4cb02eafaa01571d5c45ac31"
         }
       ]
+    },
+    {
+      "name": "maai",
+      "crate": "maai",
+      "repository": "simulacra-inc/maai-v3-small-jp",
+      "type": "int8",
+      "revision": null,
+      "files": [
+        {
+          "type": "int8",
+          "file": "chibi-runtime/maai-int8.gguf",
+          "size": 17280576,
+          "sha256": "baad1c81ae097f1db28d5bd3fad9711eac56c350ae9d6071bc1a8a31909cb913"
+        }
+      ]
     }
   ]
 };

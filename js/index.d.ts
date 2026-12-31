@@ -1,5 +1,5 @@
 export interface CatalogFile { type: string; file: string; size: number; sha256: string }
-/** `crate` names the runtime of the chibi model. */
+/** `crate` names the model's runtime. */
 export interface CatalogModel { name: string; crate: string; repository: string; type: string; revision: string | null; files: CatalogFile[] }
 export declare const catalog: { models: CatalogModel[] };
 

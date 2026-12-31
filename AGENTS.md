@@ -1,10 +1,11 @@
 # AGENTS.md
 
-Rust runtimes that run the chibi models (chibi-asr, chibi-asr-v2, chibi-tts, chibi-yomi, chibi-llm) in the browser as
-WebAssembly with SIMD, on one thread. Each model repository trains its model and gives checkpoints (`model.safetensors`
-and a `config.json` with every constant) and a Python package that is the reference for what the model computes, text
-processing included. This repository converts the checkpoints to its own GGUF form, runs them, and checks them against
-that reference. Nothing of GGUF, wasm or the browser belongs in a model repository.
+Rust runtimes that run the chibi models (chibi-asr, chibi-asr-v2, chibi-tts, chibi-yomi, chibi-llm) and MaAI's v3 small
+models in the browser as WebAssembly with SIMD, on one thread. Each model repository trains its model and gives
+checkpoints (`model.safetensors` and a `config.json` with every constant) and a Python package that is the reference for
+what the model computes, text processing included. This repository converts the checkpoints to its own GGUF form, runs
+them, and checks them against that reference. Nothing of GGUF, wasm or the browser belongs in a model repository. MaAI
+is Kyoto University's: its checkpoints and its Python package (github.com/MaAI-Kyoto/MaAI) are used as published.
 
 ## Layout
 
@@ -19,10 +20,12 @@ that reference. Nothing of GGUF, wasm or the browser belongs in a model reposito
   the dumps.
 - `js/` is the npm package chibi-runtime (with `dist/`, as `package.json` lists): `catalog.mjs` names each model's files
   on Hugging Face with their size and SHA-256, `fetch.mjs` fetches and checks them, and `asr.mjs`, `asr-v2.mjs`,
-  `tts.mjs`, `yomi.mjs` and `llm.mjs` each load one model. `layer1.mjs` is a port of `crates/yomi/src/layer1.rs`: a
-  change to either changes the other in the same commit, and `tools/check/layer1.mjs` compares the two and writes
-  `test/layer1.json`.
+  `tts.mjs`, `yomi.mjs`, `llm.mjs` and `maai.mjs` each load one model. `layer1.mjs` is a port of
+  `crates/yomi/src/layer1.rs`: a change to either changes the other in the same commit, and `tools/check/layer1.mjs`
+  compares the two and writes `test/layer1.json`.
 - chibi-asr and chibi-asr-v2 are two models, each with its crate, reference and module; they share only `crates/core`.
+- `maai` is MaAI's three models (turns, backchannels, nods) in one file and one runtime, so that the encoder they share
+  is stored and run once.
 - `web/` is the page that tries the models, `examples/` holds pages that show one use, and `tools/` builds, serves,
   measures and writes the catalog. The figures and badges in `assets/` are drawn outside the repository.
 - `mecari/` is the npm package chibi-runtime-mecari, Google's Mecari as a reader of chibi-tts; `mecari/AGENTS.md` says how
@@ -66,12 +69,16 @@ that reference. Nothing of GGUF, wasm or the browser belongs in a model reposito
 ## Publishing
 
 - The Hugging Face repository simulacra-inc/chibi-<model> holds the model repository's checkpoint at its top and this
-  repository's files under `chibi-runtime/`: `chibi-<model>-int8.gguf` and `chibi-<model>-int4.gguf`. A release of the
-  npm package fetches them at the revision it was checked with:
+  repository's files under `chibi-runtime/`: `chibi-<model>-int8.gguf` and `chibi-<model>-int4.gguf`. MaAI's file,
+  `maai-int8.gguf`, is in simulacra-inc/maai-v3-small-jp, whose card and LICENSE are kept in
+  `reference/maai/huggingface/`; int4 moves its outputs too far. A release of the npm package fetches the files at the
+  revision it was checked with:
 
   ```sh
-  node tools/catalog.mjs stage <dir> asr=<checkpoint> asr-v2=<checkpoint> tts=<checkpoint> yomi=<checkpoint> llm=<checkpoint>
+  node tools/catalog.mjs stage <dir> asr=<checkpoint> asr-v2=<checkpoint> tts=<checkpoint> yomi=<checkpoint> llm=<checkpoint> \
+    maai=<folder of reference/maai/fetch.py>
   hf upload simulacra-inc/chibi-asr <dir>/chibi-asr/chibi-runtime chibi-runtime     # and each other model
+  hf upload simulacra-inc/maai-v3-small-jp reference/maai/huggingface .             # MaAI's card and LICENSE
   node tools/catalog.mjs pin
   node tools/bench/browser.mjs package --file ...                                  # the staged files, by name
   npm pack                                       # then install the tarball in an empty project and try it
