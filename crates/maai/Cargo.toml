@@ -1,0 +1,23 @@
+[package]
+name = "chibi-maai"
+description = "MaAI's v3 small models of turns, backchannels and nods in the browser, on the one encoder they share"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+chibi-core.workspace = true
+
+[target.'cfg(target_arch = "wasm32")'.dependencies]
+wasm-bindgen.workspace = true
+
+[dev-dependencies]
+serde_json.workspace = true
+
+# Each crate names its check apart, since examples of one name collide in the shared target folder.
+[[example]]
+name = "check-maai"
+path = "examples/check.rs"

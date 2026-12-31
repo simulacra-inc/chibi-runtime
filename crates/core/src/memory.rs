@@ -1,5 +1,5 @@
 //! The heap, counted, and the place a page writes a model file into.
-use std::alloc::{GlobalAlloc, Layout, System, alloc};
+use std::alloc::{GlobalAlloc, Layout, System, alloc, dealloc};
 use std::cell::Cell;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
@@ -75,6 +75,29 @@ pub fn reserve(length: usize) -> Result<usize, String> {
 /// The bytes `reserve` handed out, once. They are never freed, since a model reads its weights from them for as long as it runs.
 pub fn take_reserved() -> Option<&'static [u8]> {
     RESERVED.with(|r| r.take()).map(|(pointer, length)| unsafe { std::slice::from_raw_parts(pointer, length) })
+}
+
+/// The bytes `reserve` handed out, freed when this is dropped.
+pub struct Reserved(*mut u8, usize);
+
+/// Like `take_reserved`, for a model that a page frees.
+pub fn own_reserved() -> Option<Reserved> {
+    RESERVED.with(|r| r.take()).map(|(pointer, length)| Reserved(pointer, length))
+}
+
+impl Reserved {
+    /// # Safety
+    /// Nothing may read the bytes once `self` is dropped.
+    pub unsafe fn bytes(&self) -> &'static [u8] {
+        unsafe { std::slice::from_raw_parts(self.0, self.1) }
+    }
+}
+
+impl Drop for Reserved {
+    fn drop(&mut self) {
+        // The layout `reserve` asked for.
+        unsafe { dealloc(self.0, Layout::from_size_align_unchecked(self.1.max(1), 16)) };
+    }
 }
 
 /// A copy of `bytes` at an address aligned to 4, kept until the process ends.
