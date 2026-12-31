@@ -134,6 +134,10 @@ The models look back over 30 s, so every 80 ms goes through `step`, with zeros f
 thresholds are the app's to tune. `js/maai.d.ts` says what each value of a frame is, and
 [MaAI's card](https://huggingface.co/maai-kyoto/vap_bc_type_jp) describes the eight kinds of backchannel.
 
+Hugging Face refuses requests from pages on `*.workers.dev`, Cloudflare's preview addresses among them
+([its staff's reply](https://discuss.huggingface.co/t/cannot-access-from-workers-dev-subdomains/172959)), so `load` fails
+to fetch there. A page on such a host serves the files itself.
+
 To serve the files from your own server, download them in the layout of the Hugging Face repositories, at the revision
 `catalog` gives for each, and pass the folder as `base`. Every file a model needs then comes from there, chibi-yomi's
 dictionary included, and is checked all the same:
