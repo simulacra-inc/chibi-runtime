@@ -135,7 +135,9 @@ impl<'a> Model<'a> {
         out
     }
 
-    /// The tokens of a whole utterance, of samples in -1..1, and the time each stage took.
+    /// The tokens of a whole utterance, of samples in -1..1, and the time each stage took. It should hold speech: the padding
+    /// that `encode` adds makes beam search often write a short interjection such as あっ！ on digital silence, as the
+    /// package's does.
     pub fn recognize(&self, samples: &[f32], mut search: Search, now: &dyn Fn() -> f64, see: See) -> Result<(Vec<u32>, Time), String> {
         let start = now();
         let feats = self.frontend.features(&[samples, &vec![0.0; self.config.tail * self.frontend.hop]].concat());

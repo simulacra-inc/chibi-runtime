@@ -108,7 +108,9 @@ const whole = recognizer.recognize(recording, options).text;     // a whole reco
 ```
 
 `recognize` needs memory that grows with the square of the recording's length, 0.1 GB for 45 s and 1.5 GB for 180 s. A
-`Stream` takes a recording of any length in 40 MB.
+`Stream` takes a recording of any length in 40 MB. Give `recognize` speech, such as the stretches a voice activity detector
+finds: on audio with none, such as digital silence, a beam often writes a short interjection such as あっ！. A `Stream` and
+greedy search do not.
 
 To serve the files from your own server, download them in the layout of the Hugging Face repositories, at the revision
 `catalog` gives for each, and pass the folder as `base`. Every file a model needs then comes from there, chibi-yomi's

@@ -60,6 +60,7 @@ export class Recognizer {
    * A whole recording -> {text, tokens, time}. `options` replace the model file's settings: `beam`, the hypotheses kept (1
    * is greedy search); `words`, those to prefer, as they are written, with `wordScore` for each of their characters;
    * `fillers`, whether えー、 and the like are written; `blankPenalty`, which a beam width the file does not name needs.
+   * Give it speech: on digital silence a beam often writes a short interjection such as あっ！, and a Stream does not.
    */
   recognize(samples, options = {}) {
     return JSON.parse(this.recognizer.recognize(floats(samples), ...settings(options)));
