@@ -28,7 +28,7 @@ export default {
       "crate": "asr-v2",
       "repository": "simulacra-inc/chibi-asr-v2",
       "type": "int8",
-      "revision": null,
+      "revision": "b5cf8b5720f7027f63cd4c2f6a670cb41dd10be0",
       "files": [
         {
           "type": "int8",

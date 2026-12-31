@@ -8,8 +8,8 @@
 
 <p align="center">
   <a href="LICENSE"><img alt="License: Apache-2.0" src="assets/badges/license.svg"></a>
-  <img alt="Models: asr, tts, yomi and llm" src="assets/badges/models.svg">
-  <img alt="WebAssembly: 178 to 302 KB per model" src="assets/badges/wasm.svg">
+  <img alt="Models: asr, asr-v2, tts, yomi and llm" src="assets/badges/models.svg">
+  <img alt="WebAssembly: 180 to 317 KB per model" src="assets/badges/wasm.svg">
   <img alt="SIMD on one thread" src="assets/badges/simd.svg">
   <img alt="Rust 2024 edition" src="assets/badges/rust.svg">
 </p>
@@ -18,8 +18,9 @@ Each npm release pins the Hugging Face revision, size and SHA-256 of every model
 
 ## Benchmarks
 
-Each model in Chrome on an Apple M5, on one thread: chibi-asr on 500 sentences of JSUT, chibi-tts reading sentences with
-chibi-yomi, and chibi-llm replying to 60 prompts. The SIMD column is for browsers without relaxed SIMD.
+Each model in Chrome on an Apple M5, on one thread: chibi-asr on 500 sentences of JSUT, chibi-asr-v2 streaming the 19
+clips (199 s) of its reference dump with beam search of 8, chibi-tts reading sentences with chibi-yomi, and chibi-llm
+replying to 60 prompts. The SIMD column is for browsers without relaxed SIMD.
 
 <table><tr>
 <td><img src="assets/benchmarks-speed.png" alt="Times faster than real time in the browser" width="420"></td>
@@ -29,7 +30,8 @@ chibi-yomi, and chibi-llm replying to 60 prompts. The SIMD column is for browser
 | Model | Weights | Relaxed SIMD | SIMD | Memory | Model file | Module |
 |---|---|---|---|---|---|---|
 | chibi-asr | int8 | 29.7× real time | 20.6× real time | 61.3 MB | 30.0 MB | 302 KB |
-| chibi-tts with chibi-yomi | int4 | 103.2× real time | 47.2× real time | 10.3 MB | 3.1 MB | 178 KB |
+| chibi-asr-v2 | int8 | 48.9× real time | 26.5× real time | 39.9 MB | 29.3 MB | 317 KB |
+| chibi-tts with chibi-yomi | int4 | 103.2× real time | 47.2× real time | 10.3 MB | 3.1 MB | 180 KB |
 | chibi-yomi | int4 | 4.4 ms per sentence | 14.2 ms | 11.1 MB | 6.8 MB | 241 KB |
 | chibi-llm | int8 | 16.1 ms per token | 16.3 ms | 88.9 MB | 71.3 MB | 199 KB |
 
@@ -50,7 +52,7 @@ files and multiplies matrices with weights in float32, float16, int8 or int4. No
 npm install chibi-runtime
 ```
 
-The package holds the five modules (2.7 MB in all). In the browser it needs WebAssembly SIMD; Node.js 22 or later also
+The package holds the five modules (2.8 MB in all). In the browser it needs WebAssembly SIMD; Node.js 22 or later also
 runs it.
 
 ## Quick start
@@ -75,9 +77,9 @@ const chat = await loadLlm("chibi-llm");
 const reply = chat.reply(card, [{ role: "user", content: "ただいま、今日めっちゃ疲れた。" }]);   // card: the character
 ```
 
-A name alone means int8 for chibi-asr and chibi-llm and int4 for chibi-tts and chibi-yomi; `:int8` or `:int4` picks the
-other. `chibi-runtime/yomi` gives chibi-yomi's Reader on its own. Run each model in a Web Worker, as `web/*.worker.mjs`
-does, so that the page stays responsive.
+A name alone means int8 for chibi-asr, chibi-asr-v2 and chibi-llm and int4 for chibi-tts and chibi-yomi; `:int8` or
+`:int4` picks the other. `chibi-runtime/yomi` gives chibi-yomi's Reader on its own. Run each model in a Web Worker, as
+`web/*.worker.mjs` does, so that the page stays responsive.
 
 `recognize` reads one utterance of up to 20 s. For a microphone, a `Listener` takes the recording as it arrives and gives
 each utterance's final text where the speaker pauses:
@@ -93,13 +95,12 @@ listener.free();
 `web/asr.worker.mjs` and `web/mic.worklet.js` show a microphone feeding one.
 
 chibi-asr-v2 writes the display text alone, while it is spoken: a `Stream` gives the text so far after every 0.32 s of
-audio, with no need of pauses. Its model file is not on Hugging Face yet, so `load` takes the file's bytes, a `url` or a
-`base`:
+audio, with no need of pauses; in the benchmark above a chunk took about 6 ms:
 
 ```js
 import { load as loadAsrV2 } from "chibi-runtime/asr-v2";
 
-const recognizer = await loadAsrV2("chibi-asr-v2", { url: "/models/chibi-asr-v2-int8.gguf" });
+const recognizer = await loadAsrV2("chibi-asr-v2");            // int8, 29.3 MB; ":int4", 18.7 MB, is less accurate
 const options = { beam: 8, words: ["逆瀬川"], fillers: false };   // all optional: 1 is greedy; words to prefer; no えー、
 const stream = recognizer.stream(options);
 for (const text of stream.accept(samples)) show(text);           // samples: any number, Int16Array or Float32Array
