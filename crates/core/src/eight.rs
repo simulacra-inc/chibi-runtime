@@ -5,6 +5,9 @@
 //!
 //! With relaxed SIMD the 14 bits are multiplied as two halves of 7 bits and no sign, all that its sum of four products
 //! defines for its second factor. 7 bits alone doubled the encoder's error (chibi-asr-v2's earlier port, 2026-12-30).
+//!
+//! Four rows go together, one in each lane. One or two alone, as a model that streams two speakers has, would leave half
+//! the lanes empty, so there the lanes are four outputs.
 use crate::lanes::Lanes;
 use crate::weights::half;
 
@@ -32,6 +35,16 @@ pub struct Eight<'a> {
 #[derive(Clone)]
 struct Quad([[[u8; 4]; 4]; 16]);
 
+/// A block of one row, rounded: the 4 vectors of which each lane of a Quad has one group of 4 bytes.
+#[repr(align(16))]
+#[derive(Clone)]
+struct Row([[[u8; 4]; 4]; 4]);
+
+#[cfg(all(target_arch = "wasm32", target_feature = "simd128"))]
+type Vector = core::arch::wasm32::v128;
+#[cfg(not(all(target_arch = "wasm32", target_feature = "simd128")))]
+type Vector = [[u8; 4]; 4];
+
 /// x ≈ low + scale · rounded, for quads of rows, [rows / 4 rounded up][blocks]. The rows past the last are zeros.
 struct Rounded {
     values: Vec<Quad>,
@@ -57,12 +70,17 @@ impl<'a> Eight<'a> {
     pub fn apply(&self, x: &[f32], bias: Option<&[f32]>) -> Vec<f32> {
         assert!(x.len().is_multiple_of(self.inputs) && bias.is_none_or(|b| b.len() == self.outputs));
         let rows = x.len() / self.inputs;
+        match rows {
+            1 => return self.few::<1>(x, bias),
+            2 => return self.few::<2>(x, bias),
+            _ => {}
+        }
         let x = Rounded::of(x, self.inputs);
         let mut y = vec![0f32; rows * self.outputs];
         let quads = rows.div_ceil(4);
         for q in (0..quads).step_by(QUADS) {
             for g in 0..self.outputs.div_ceil(4) {
-                let start: [f32; 4] = std::array::from_fn(|k| bias.and_then(|b| b.get(4 * g + k)).copied().unwrap_or(0.0));
+                let start = first(bias, g);
                 let sums = match quads - q {
                     1 => self.tile::<1>(&x, q, g, start),
                     2 => self.tile::<2>(&x, q, g, start),
@@ -78,19 +96,48 @@ impl<'a> Eight<'a> {
         y
     }
 
+    /// `apply` of R rows, with the same integers and the same float32 operations in the same order.
+    fn few<const R: usize>(&self, x: &[f32], bias: Option<&[f32]>) -> Vec<f32> {
+        let (mut values, mut ranges) = (vec![Row([[[0; 4]; 4]; 4]); R * self.blocks], vec![(0f32, 0f32); R * self.blocks]);
+        for ((x, to), range) in x.as_chunks::<BLOCK>().0.iter().zip(&mut values).zip(&mut ranges) {
+            *range = round(x, |h, v| to.store(h, v));
+        }
+        let mut y = vec![0f32; R * self.outputs];
+        for g in 0..self.outputs.div_ceil(4) {
+            let (w, scales) = (self.four(g), &self.scales[g * self.blocks..][..self.blocks]);
+            let mut acc = [unsafe { Lanes::load(first(bias, g).as_ptr()) }; R];
+            for (b, [scale, sum]) in scales.iter().enumerate() {
+                let p = sums::<R>(std::array::from_fn(|r| &values[r * self.blocks + b]), block(w, b));
+                let [scale, sum] = [scale, sum].map(|v| unsafe { Lanes::load(v.as_ptr()) });
+                for r in 0..R {
+                    let (row, low) = ranges[r * self.blocks + b];
+                    acc[r] = acc[r].plus(Lanes::splat(row).times(scale).times(p[r])).plus(Lanes::splat(low).times(sum));
+                }
+            }
+            for (y, acc) in y.chunks_exact_mut(self.outputs).zip(acc) {
+                y[4 * g..].iter_mut().zip(acc.array()).for_each(|(y, v)| *y = v);
+            }
+        }
+        y
+    }
+
+    /// The bytes of outputs 4g to 4g + 3, the last output standing in for those past it.
+    #[inline(always)]
+    fn four(&self, g: usize) -> [&[u8]; 4] {
+        let size = self.blocks * STORED;
+        std::array::from_fn(|k| &self.raw[(4 * g + k).min(self.outputs - 1) * size..][..size])
+    }
+
     /// [quad][output][row] for the N quads of rows from q and the outputs from 4g.
     #[inline(always)]
     fn tile<const N: usize>(&self, x: &Rounded, q: usize, g: usize, start: [f32; 4]) -> [[[f32; 4]; 4]; QUADS] {
-        let size = self.blocks * STORED;
-        // The last output stands in for those past it.
-        let w: [&[u8]; 4] = std::array::from_fn(|k| &self.raw[(4 * g + k).min(self.outputs - 1) * size..][..size]);
+        let w = self.four(g);
         let scales = &self.scales[g * self.blocks..][..self.blocks];
         let values: [&[Quad]; N] = std::array::from_fn(|i| &x.values[(q + i) * self.blocks..][..self.blocks]);
         let ranges: [&[[[f32; 4]; 2]]; N] = std::array::from_fn(|i| &x.ranges[(q + i) * self.blocks..][..self.blocks]);
         let mut acc: [[Lanes; 4]; N] = [start.map(Lanes::splat); N];
         for (b, [scale, sum]) in scales.iter().enumerate() {
-            let block: [&[i8; BLOCK]; 4] = w.map(|w| unsafe { &*w[b * STORED + 2..][..BLOCK].as_ptr().cast() });
-            let p = products::<N>(std::array::from_fn(|i| &values[i][b]), block);
+            let p = products::<N>(std::array::from_fn(|i| &values[i][b]), block(w, b));
             for i in 0..N {
                 let [rows, low] = ranges[i][b].map(|v| unsafe { Lanes::load(v.as_ptr()) });
                 for k in 0..4 {
@@ -101,6 +148,17 @@ impl<'a> Eight<'a> {
         }
         std::array::from_fn(|i| if i < N { acc[i].map(Lanes::array) } else { [[0.0; 4]; 4] })
     }
+}
+
+/// The bias of outputs 4g to 4g + 3, zero where there is none.
+fn first(bias: Option<&[f32]>, g: usize) -> [f32; 4] {
+    std::array::from_fn(|k| bias.and_then(|b| b.get(4 * g + k)).copied().unwrap_or(0.0))
+}
+
+/// The values of block b of four outputs.
+#[inline(always)]
+fn block(w: [&[u8]; 4], b: usize) -> [&[i8; BLOCK]; 4] {
+    w.map(|w| unsafe { &*w[b * STORED + 2..][..BLOCK].as_ptr().cast() })
 }
 
 /// The whole numbers Σ_i x[i] · w[i] over a block: [quad][output][row].
@@ -158,6 +216,76 @@ fn products<const N: usize>(x: [&Quad; N], w: [&[i8; BLOCK]; 4]) -> [[Lanes; 4];
     }))
 }
 
+/// The whole numbers Σ_i x[i] · w[i] over a block: [row][output].
+#[cfg(all(target_arch = "wasm32", target_feature = "simd128"))]
+#[inline(always)]
+fn sums<const R: usize>(x: [&Row; R], w: [&[i8; BLOCK]; 4]) -> [Lanes; R] {
+    use core::arch::wasm32::*;
+    // Two neighbours of a, then two of b, added.
+    let pairs = |a: v128, b: v128| i32x4_add(i32x4_shuffle::<0, 2, 4, 6>(a, b), i32x4_shuffle::<1, 3, 5, 7>(a, b));
+    #[cfg(target_feature = "relaxed-simd")]
+    let w: [[v128; 2]; 4] = w.map(|w| std::array::from_fn(|h| unsafe { v128_load(w.as_ptr().add(16 * h).cast()) }));
+    #[cfg(not(target_feature = "relaxed-simd"))]
+    let w: [[v128; 4]; 4] = w.map(|w| std::array::from_fn(|h| unsafe { i16x8_load_extend_i8x8(w.as_ptr().add(8 * h)) }));
+    x.map(|x| {
+        let x: [v128; 4] = std::array::from_fn(|h| unsafe { v128_load(x.0[h].as_ptr().cast()) });
+        #[cfg(target_feature = "relaxed-simd")]
+        let p = w.map(|w| {
+            let upper = i32x4_relaxed_dot_i8x16_i7x16_add(w[1], x[1], i32x4_relaxed_dot_i8x16_i7x16_add(w[0], x[0], i32x4_splat(0)));
+            i32x4_relaxed_dot_i8x16_i7x16_add(w[1], x[3], i32x4_relaxed_dot_i8x16_i7x16_add(w[0], x[2], i32x4_shl(upper, 7)))
+        });
+        #[cfg(not(target_feature = "relaxed-simd"))]
+        let p = w.map(|w| {
+            let p: [v128; 4] = std::array::from_fn(|h| i32x4_dot_i16x8(w[h], x[h]));
+            i32x4_add(i32x4_add(p[0], p[1]), i32x4_add(p[2], p[3]))
+        });
+        Lanes(f32x4_convert_i32x4(pairs(pairs(p[0], p[1]), pairs(p[2], p[3]))))
+    })
+}
+
+#[cfg(not(all(target_arch = "wasm32", target_feature = "simd128")))]
+#[inline(always)]
+fn sums<const R: usize>(x: [&Row; R], w: [&[i8; BLOCK]; 4]) -> [Lanes; R] {
+    x.map(|x| Lanes(w.map(|w| {
+        let x = x.0.as_flattened().as_flattened().as_chunks::<2>().0;
+        x.iter().zip(w).map(|(x, w)| i32::from(u16::from_le_bytes(*x)) * i32::from(*w)).sum::<i32>() as f32
+    })))
+}
+
+impl Row {
+    #[inline(always)]
+    fn store(&mut self, h: usize, v: Vector) {
+        #[cfg(all(target_arch = "wasm32", target_feature = "simd128"))]
+        unsafe {
+            core::arch::wasm32::v128_store(self.0[h].as_mut_ptr().cast(), v);
+        }
+        #[cfg(not(all(target_arch = "wasm32", target_feature = "simd128")))]
+        {
+            self.0[h] = v;
+        }
+    }
+}
+
+impl Quad {
+    /// Vector h of a row's block goes, a group to a vector, to the row's lane.
+    #[inline(always)]
+    fn store(&mut self, row: usize, h: usize, v: Vector) {
+        #[cfg(all(target_arch = "wasm32", target_feature = "simd128"))]
+        unsafe {
+            use core::arch::wasm32::*;
+            let mut at = |t: usize| self.0[4 * h + t][row].as_mut_ptr().cast();
+            v128_store32_lane::<0>(v, at(0));
+            v128_store32_lane::<1>(v, at(1));
+            v128_store32_lane::<2>(v, at(2));
+            v128_store32_lane::<3>(v, at(3));
+        }
+        #[cfg(not(all(target_arch = "wasm32", target_feature = "simd128")))]
+        for (t, group) in v.into_iter().enumerate() {
+            self.0[4 * h + t][row] = group;
+        }
+    }
+}
+
 impl Rounded {
     fn of(x: &[f32], inputs: usize) -> Self {
         let quads = (x.len() / inputs).div_ceil(4);
@@ -167,16 +295,16 @@ impl Rounded {
             for (b, x) in x.as_chunks::<BLOCK>().0.iter().enumerate() {
                 let at = row / 4 * blocks + b;
                 let [scales, lows] = &mut r.ranges[at];
-                (scales[row % 4], lows[row % 4]) = round(x, &mut r.values[at], row % 4);
+                (scales[row % 4], lows[row % 4]) = round(x, |h, v| r.values[at].store(row % 4, h, v));
             }
         }
         r
     }
 }
 
-/// Rounds a block of one row into its place and gives the scale and the least value.
+/// Rounds a block of one row, hands its 4 vectors to `put` with their numbers, and gives the scale and the least value.
 #[inline(always)]
-fn round(x: &[f32; BLOCK], to: &mut Quad, row: usize) -> (f32, f32) {
+fn round(x: &[f32; BLOCK], mut put: impl FnMut(usize, Vector)) -> (f32, f32) {
     let x: [Lanes; BLOCK / 4] = std::array::from_fn(|v| unsafe { Lanes::load(x.as_ptr().add(4 * v)) });
     let (mut low, mut high) = (x[0], x[0]);
     for v in &x[1..] {
@@ -187,13 +315,13 @@ fn round(x: &[f32; BLOCK], to: &mut Quad, row: usize) -> (f32, f32) {
     let low = low.array().into_iter().fold(f32::INFINITY, |a, b| if b < a { b } else { a });
     let range = high.array().into_iter().fold(f32::NEG_INFINITY, |a, b| if b > a { b } else { a }) - low;
     if range <= 0.0 {
-        // The place already holds zeros.
+        // Where they go already holds zeros.
         return (0.0, low);
     }
     let (from, inverse, nearest) = (Lanes::splat(low), Lanes::splat(FINEST / range), Lanes::splat(0.5));
     let whole = x.map(|v| v.minus(from).times(inverse).plus(nearest));
     #[cfg(all(target_arch = "wasm32", target_feature = "simd128"))]
-    unsafe {
+    {
         use core::arch::wasm32::*;
         let v = whole.map(|v| i32x4_trunc_sat_f32x4(v.0));
         let pairs: [v128; 4] = std::array::from_fn(|h| i16x8_narrow_i32x4(v[2 * h], v[2 * h + 1]));
@@ -203,17 +331,14 @@ fn round(x: &[f32; BLOCK], to: &mut Quad, row: usize) -> (f32, f32) {
             [u8x16_narrow_i16x8(upper[0], upper[1]), u8x16_narrow_i16x8(upper[2], upper[3]),
              u8x16_narrow_i16x8(lower[0], lower[1]), u8x16_narrow_i16x8(lower[2], lower[3])]
         };
-        for (h, v) in pairs.into_iter().enumerate() {
-            let mut at = |t: usize| to.0[4 * h + t][row].as_mut_ptr().cast();
-            v128_store32_lane::<0>(v, at(0));
-            v128_store32_lane::<1>(v, at(1));
-            v128_store32_lane::<2>(v, at(2));
-            v128_store32_lane::<3>(v, at(3));
-        }
+        pairs.into_iter().enumerate().for_each(|(h, v)| put(h, v));
     }
     #[cfg(not(all(target_arch = "wasm32", target_feature = "simd128")))]
-    for (i, v) in whole.iter().flat_map(|v| v.0).enumerate() {
-        to.0[i / 2][row][i % 2 * 2..][..2].copy_from_slice(&(v as u16).to_le_bytes());
+    for (h, v) in whole.as_chunks::<2>().0.iter().enumerate() {
+        put(h, std::array::from_fn(|t| {
+            let [a, b] = [2 * t, 2 * t + 1].map(|i| (v[i / 4].0[i % 4] as u16).to_le_bytes());
+            [a[0], a[1], b[0], b[1]]
+        }));
     }
     (range / FINEST, low)
 }
@@ -243,6 +368,9 @@ mod tests {
                     _ => ((i * 7919) % 16384) as f32 / 4096.0 - 1.5,
                 }).collect();
                 let y = Eight::new(&raw, outputs, inputs).apply(&x, Some(&bias));
+                // A row alone goes another way than one among many, to the same bits.
+                let alone: Vec<f32> = x.chunks_exact(inputs).flat_map(|x| Eight::new(&raw, outputs, inputs).apply(x, Some(&bias))).collect();
+                assert!(y.iter().zip(&alone).all(|(a, b)| a.to_bits() == b.to_bits()), "{inputs} -> {outputs}, {rows} rows");
                 for r in 0..rows {
                     for o in 0..outputs {
                         let want: f64 = f64::from(bias[o]) + (0..inputs).map(|i| f64::from(x[r * inputs + i]) * f64::from(w[o * inputs + i])).sum::<f64>();

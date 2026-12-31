@@ -30,7 +30,7 @@ replying to 60 prompts. The SIMD column is for browsers without relaxed SIMD.
 | Model | Weights | Relaxed SIMD | SIMD | Memory | Model file | Module |
 |---|---|---|---|---|---|---|
 | chibi-asr | int8 | 29.7× real time | 20.6× real time | 61.3 MB | 30.0 MB | 302 KB |
-| chibi-asr-v2 | int8 | 48.9× real time | 26.5× real time | 39.9 MB | 29.3 MB | 317 KB |
+| chibi-asr-v2 | int8 | 48.9× real time | 26.5× real time | 39.9 MB | 29.3 MB | 323 KB |
 | chibi-tts with chibi-yomi | int4 | 103.2× real time | 47.2× real time | 10.3 MB | 3.1 MB | 180 KB |
 | chibi-yomi | int4 | 4.4 ms per sentence | 14.2 ms | 11.1 MB | 6.8 MB | 241 KB |
 | chibi-llm | int8 | 16.1 ms per token | 16.3 ms | 88.9 MB | 71.3 MB | 199 KB |
