@@ -1,6 +1,7 @@
 //! Compares the native build with the dumps of reference/asr-v2/dump.py: each stage with full context and streaming, then
 //! the tokens, the texts and what a stream shows after each chunk, for both modes, every beam width of the model, with and
-//! without the words. A stage's difference is the root mean square of the differences over that of PyTorch's values.
+//! without the words, and with and without the fillers. A stage's difference is the root mean square of the differences over
+//! that of PyTorch's values.
 //!
 //!   cargo run --release -p chibi-asr-v2 --example check-asr-v2 -- <model.gguf> <dump dir> [--tolerance T] [--speed]
 //!
@@ -54,6 +55,7 @@ fn options(result: &Value, words: &[String]) -> Options {
         beam: result["beam"].as_u64().map(|b| b as usize),
         words: if result["words"] == true { words.to_vec() } else { Vec::new() },
         word_score: result["word_score"].as_f64(),
+        fillers: Some(true),
         ..Options::default()
     }
 }
@@ -161,8 +163,13 @@ fn main() {
                 }
             }
             let tokens_agree = got == tokens(want);
+            let partials_agree = || {
+                let without = Options { fillers: Some(false), ..options.clone() };
+                want["partial"] == serde_json::json!(partial)
+                    && want["partial_without_fillers"] == serde_json::json!(run(&model, &samples, BLOCK, mode, &without).1)
+            };
             let texts_agree = want["text"] == model.text(&got, Some(true)) && want["without_fillers"] == model.text(&got, Some(false))
-                && (mode == Mode::Full || want["partial"] == serde_json::json!(partial));
+                && (mode == Mode::Full || partials_agree());
             let count = same.entry((want["mode"].as_str().unwrap().to_owned(), want["beam"].as_u64().unwrap(), want["words"] == true)).or_default();
             for (n, yes) in count.iter_mut().zip([tokens_agree, tokens_agree && texts_agree, true]) {
                 *n += usize::from(yes);

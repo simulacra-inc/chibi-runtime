@@ -15,8 +15,9 @@ methods on the input its recognize and its stream give them:
   joined                the joiner's logits for the first JOINED encoder frames, frame t with row t % N of `predicted`
 
 meta.json holds `words` (the lines of words.txt) and `results`, one for each mode ("full", "stream"), beam width and
-with and without the words: its settings, tokens, text, the text without fillers and, streaming, `partial`, the text
-after each chunk that the samples completed. Greedy search takes no words, so with them width 1 is a beam of one.
+with and without the words: its settings, tokens, text, the text without fillers and, streaming, `partial` and
+`partial_without_fillers`, the text after each chunk that the samples completed. Greedy search takes no words, so with
+them width 1 is a beam of one.
 
 <out dir>/audio.bin and audio.json are what tools/bench/asr-v2.html reads: the samples of all the files as 16-bit
 integers, and `off`, where each file starts and the last ends, `words` and each file's `results`.
@@ -75,9 +76,11 @@ def results(rec, samples, words):
                 if mode == "full":
                     tokens = rec.recognize(samples, **options).tokens
                 else:
-                    stream = rec.stream(**options)
-                    result["partial"] = [text for i in range(0, len(samples), BLOCK) for text in stream.accept(samples[i:i + BLOCK])]
-                    stream.finish()
+                    for name, fillers in (("partial", True), ("partial_without_fillers", False)):
+                        stream = rec.stream(fillers=fillers, **options)
+                        blocks = (samples[i:i + BLOCK] for i in range(0, len(samples), BLOCK))
+                        result[name] = [text for block in blocks for text in stream.accept(block)]
+                        stream.finish()
                     tokens = stream.tokens
                 yield {**result, "tokens": tokens, "text": rec.text(tokens, fillers=True),
                        "without_fillers": rec.text(tokens, fillers=False)}

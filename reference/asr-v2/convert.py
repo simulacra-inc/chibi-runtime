@@ -58,6 +58,7 @@ def keys(config):
         yield f"decoding.searches.blank_penalty.{mode}", "[f32]", [s["blank_penalty"][mode] for s in searches]
     yield "decoding.searches.word_score", "[f64]", [math.nan if s["word_score"] is None else s["word_score"] for s in searches]
     yield "fillers", "[str]", config["fillers"]
+    yield "filler_before", "str", config["filler_before"]
     yield "tokens", "[str]", config["tokens"]
 
 

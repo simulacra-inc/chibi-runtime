@@ -3,9 +3,10 @@
 <title>chibi-asr-v2 bench</title>
 <script type="module">
 // node tools/bench/browser.mjs asr-v2 --file model=<model.gguf> --file audio=<dump dir>/audio.bin --file meta=<dump dir>/audio.json
-//   [--build relaxed] [--param beams=1,8] [--param words=1] [--param rounds=N] [--out result.json]
+//   [--build relaxed] [--param beams=1,8] [--param words=1] [--param fillers=0] [--param rounds=N] [--out result.json]
 // reference/asr-v2/dump.py writes audio.bin and audio.json. Every clip is recognized whole and streamed, 0.1 s at a time, at
-// each beam width of `beams`, with the words when `words` is 1, and the texts are compared with PyTorch's.
+// each beam width of `beams`, with the words when `words` is 1 and without the fillers when `fillers` is 0, and the texts
+// are compared with PyTorch's.
 import { Recognizer } from "/js/asr-v2.mjs";
 import { place } from "/js/load.mjs";
 
@@ -13,6 +14,8 @@ const query = new URLSearchParams(location.search);
 const build = query.get("build");
 const beams = (query.get("beams") ?? "1,8").split(",").map(Number);
 const given = query.get("words") === "1";
+const fillers = query.get("fillers") !== "0";
+const [TEXT, PARTIAL] = fillers ? ["text", "partial"] : ["without_fillers", "partial_without_fillers"];
 const rounds = Number(query.get("rounds") ?? "3");
 const BLOCK = 1600;
 const STAGES = ["frontend", "encoder", "search"];
@@ -70,7 +73,7 @@ window.bench = (async () => {
   for (const [mode, run] of [["stream", streamed], ["full", full]]) {
     for (const beam of beams) {
       const wanted = meta.results.map((all) => all.find((r) => r.mode === mode && r.beam === beam && r.words === given));
-      const options = wanted.map((w) => ({ beam, words: given ? meta.words : [], wordScore: w.word_score ?? undefined, fillers: true }));
+      const options = wanted.map((w) => ({ beam, words: given ? meta.words : [], wordScore: w.word_score ?? undefined, fillers }));
       wasm.reset_peak();
       const walls = [];
       let rows;
@@ -80,16 +83,16 @@ window.bench = (async () => {
         rows = clips.map((clip, i) => run(recognizer, clip, options[i]));
         if (round > 0) walls.push(performance.now() - s);
       }
-      const agree = rows.filter((r, i) => same(r.tokens, wanted[i].tokens) && r.text === wanted[i].text
-                                       && (mode === "full" || same(r.partial, wanted[i].partial))).length;
+      const agree = rows.filter((r, i) => same(r.tokens, wanted[i].tokens) && r.text === wanted[i][TEXT]
+                                       && (mode === "full" || same(r.partial, wanted[i][PARTIAL]))).length;
       const rtf = median(walls) / 1000 / seconds;
-      const result = { mode, beam, words: given, rtf, agree, clips: rows.length, heap_peak: wasm.heap()[1], rows };
+      const result = { mode, beam, words: given, fillers, rtf, agree, clips: rows.length, heap_peak: wasm.heap()[1], rows };
       runs.push(result);
       const chunks = mode === "stream" ? rows.flatMap((r) => r.chunks) : null;
       const detail = chunks
         ? `a chunk's text after ${median(chunks).toFixed(1)} ms (median), ${Math.max(...chunks).toFixed(1)} ms (most), finish ${median(rows.map((r) => r.finish)).toFixed(1)} ms`
         : STAGES.map((k) => `${k} ${(sum(rows.map((r) => r.time[k])) / seconds).toFixed(2)}`).join(", ") + " ms per second of audio";
-      lines.push(`  ${mode}, beam ${beam}${given ? ", words" : ""}: RTF ${rtf.toFixed(4)}, ${(1 / rtf).toFixed(1)} times real time; ` +
+      lines.push(`  ${mode}, beam ${beam}${given ? ", words" : ""}${fillers ? "" : ", without fillers"}: RTF ${rtf.toFixed(4)}, ${(1 / rtf).toFixed(1)} times real time; ` +
                  `${agree} / ${rows.length} the same as PyTorch; heap peak ${mb(result.heap_peak)} MB; ${detail}`);
     }
   }

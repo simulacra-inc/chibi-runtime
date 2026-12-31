@@ -6,7 +6,7 @@ use chibi_core::gguf::Gguf;
 
 use crate::config::{Chosen, Config};
 use crate::embed::Embed;
-use crate::fillers::without_spelled;
+use crate::fillers::without_fillers;
 use crate::frontend::Frontend;
 use crate::search::Search;
 use crate::transducer::Transducer;
@@ -104,10 +104,11 @@ impl<'a> Model<'a> {
 
     /// What `tokens` write, with the fillers or without them.
     pub fn text(&self, tokens: &[u32], fillers: Option<bool>) -> String {
-        let fillers = fillers.unwrap_or(self.config.write_fillers);
-        let text: String = tokens.iter().map(|&t| t as usize).filter(|&t| fillers || !self.config.filler[t])
-            .map(|t| self.config.tokens[t].as_str()).collect();
-        if fillers { text } else { without_spelled(&text, &self.config.fillers) }
+        let shown = tokens.iter().map(|&t| self.config.tokens[t as usize].as_str());
+        if fillers.unwrap_or(self.config.write_fillers) {
+            return shown.collect();
+        }
+        without_fillers(shown, &self.config.fillers, &self.config.filler_before)
     }
 
     /// The log-mel [frames, mels] of a whole utterance -> the encoder's output [frames, dim] with full context. The encoder
@@ -191,7 +192,8 @@ impl Stream<'_> {
     }
 
     /// The next samples, any number of them -> the text so far after each chunk they complete. Beam search may still change
-    /// its last words with later chunks; greedy search only adds.
+    /// its last words with later chunks. Greedy search only adds, but with fillers left out a spelled one goes once its 、
+    /// comes.
     pub fn accept(&mut self, samples: &[f32], see: See) -> Result<Vec<String>, String> {
         if self.finished {
             return Err("the stream has finished; start another".into());

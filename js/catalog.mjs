@@ -33,14 +33,14 @@ export default {
         {
           "type": "int8",
           "file": "chibi-runtime/chibi-asr-v2-int8.gguf",
-          "size": 29267424,
-          "sha256": "cdce9528d3aadc0226817e48f4e09c409bfc5e60bab417edd4ece9491072a75c"
+          "size": 29267456,
+          "sha256": "bb75d87423529301c7d666af5e356277a72989445db98236bfdeea42967bbca6"
         },
         {
           "type": "int4",
           "file": "chibi-runtime/chibi-asr-v2-int4.gguf",
-          "size": 18718112,
-          "sha256": "05da2158f0a815bd2b2f9ff79bb8e3d6f32e036f9f19f0592d215d206a8c9421"
+          "size": 18718144,
+          "sha256": "034d8e4c96e219629162eaf44e8ba6733ad9a8a5ed81d32e4c5d9ec0c7dca552"
         }
       ]
     },

@@ -60,9 +60,10 @@ pub struct Config {
     pub searches: Vec<Chosen>,
     pub write_fillers: bool,
     pub tokens: Vec<String>,
+    /// The tokens that write a filler.
     pub fillers: Vec<String>,
-    /// Whether each token writes a filler.
-    pub filler: Vec<bool>,
+    /// With the fillers left out, one spelled in characters goes at the start and after one of these characters.
+    pub filler_before: String,
 }
 
 fn swoosh(g: &Gguf, name: &str) -> Result<Swoosh, String> {
@@ -144,7 +145,7 @@ impl Config {
             beam: g.usize(&key("decoding.beam"))?,
             searches,
             write_fillers: g.bool(&key("decoding.write_fillers"))?,
-            filler: tokens.iter().map(|t| fillers.contains(t)).collect(),
+            filler_before: g.str(&key("filler_before"))?.to_owned(),
             fillers,
             tokens,
             network,

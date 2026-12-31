@@ -14,7 +14,11 @@ export interface RecognizeOptions {
   words?: string[];
   /** The bonus for each character of a word. A beam width the model file names none for needs it when words are given. */
   wordScore?: number;
-  /** Whether fillers, えー、 and the like, are written. */
+  /**
+   * Whether fillers, えー、 and the like, are written. With false, one that the model spells in ordinary characters is left
+   * out too, where it opens the text or follows one of 、。？！ or another filler. One right after a word stays, such as the
+   * えっと、 of 資料はえっと、.
+   */
   fillers?: boolean;
 }
 
@@ -30,8 +34,9 @@ export declare class Stream {
   constructor(stream: Asr.Stream);
   readonly stream: Asr.Stream;
   /**
-   * The next samples, any number of them: the text so far after each 0.32 s that they complete. Greedy search only adds to
-   * the text; a beam may still change its last characters.
+   * The next samples, any number of them: the text so far after each 0.32 s that they complete. A beam may still change its
+   * last characters. Greedy search only adds to the text, except that with `fillers` false a spelled filler goes once its 、
+   * comes.
    */
   accept(samples: Samples): string[];
   /** The end of the audio: its text. The Stream then takes no more. */
