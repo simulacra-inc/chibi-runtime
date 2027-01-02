@@ -62,26 +62,40 @@ async function verify(bytes, want, where, file) {
 }
 
 /**
+ * What `use` gets from Cache Storage, or undefined where the browser refuses it: a load can do without. The cache is
+ * opened for each use, since Safari's tracking prevention can clear a site's storage during a download (in iOS 26.5's
+ * simulator about 5 s after the page's first request to another site, 2027-01-02), and a Cache opened before that
+ * throws "Internal error" from then on.
+ */
+async function stored(use) {
+  try {
+    return await use(await caches.open(CACHE));
+  } catch (error) {
+    console.warn("chibi-runtime could not use Cache Storage, so the next load may download again:", error);
+  }
+}
+
+/**
  * The bytes at `where`, checked against `want`, {size, sha256} or {size, blob} (git's id), and kept in Cache Storage by
  * that hash. `cache: false` neither reads nor keeps it there; Cache Storage exists only in a browser's secure context.
  */
 async function checked(where, want, file, { progress, cache = true }) {
-  const store = cache && globalThis.caches && globalThis.isSecureContext ? await caches.open(CACHE) : null;
+  const keep = cache && globalThis.isSecureContext;
   // Cache Storage keys are http(s) requests; this one is never fetched, and names the content.
   const key = `https://chibi-runtime.invalid/${want.sha256 ?? `git-${want.blob}`}/${file.split("/").pop()}`;
-  const kept = await store?.match(key);
+  const kept = keep && await stored((store) => store.match(key));
   if (kept) {
     try {
       const bytes = await responseBytes(kept, key, undefined, want.size);
       await verify(bytes, want, key, file);
       return bytes;
     } catch {
-      await store.delete(key);
+      await stored((store) => store.delete(key));
     }
   }
   const bytes = await fetchBytes(where, progress, want.size);
   await verify(bytes, want, where, file);
-  await store?.put(key, new Response(bytes));
+  if (keep) await stored((store) => store.put(key, new Response(bytes)));
   return bytes;
 }
 

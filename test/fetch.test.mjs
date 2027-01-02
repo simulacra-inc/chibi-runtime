@@ -55,6 +55,31 @@ test("a failed repair returns neither damaged copy and leaves the cache empty", 
   assert.deepEqual(await load(), original);
 });
 
+test("a file is kept though the browser closes the open cache during its download", async (t) => {
+  const { source, load } = fixture(t, "closed");
+  const { open } = globalThis.caches;
+  globalThis.caches.open = async () => {
+    const store = await open(), opened = source.downloads;
+    return Object.fromEntries(Object.entries(store).map(([name, call]) => [name, async (...args) => {
+      if (source.downloads !== opened) throw new TypeError("Internal error");
+      return call(...args);
+    }]));
+  };
+  assert.deepEqual(await load(), original);
+  assert.deepEqual(await load(), original);
+  assert.equal(source.downloads, 1);
+});
+
+test("a load does without a cache that the browser refuses to open, or to write", async (t) => {
+  const { load } = fixture(t, "refused");
+  t.mock.method(console, "warn", () => {});
+  const refuse = async () => { throw new DOMException("refused", "QuotaExceededError"); };
+  for (const open of [refuse, async () => ({ match: async () => undefined, put: refuse })]) {
+    globalThis.caches.open = open;
+    assert.deepEqual(await load(), original);
+  }
+});
+
 test("a response exceeding the declared file size is cancelled before it finishes", async (t) => {
   const { cache, source, load } = fixture(t, "limit");
   let cancelled = false;

@@ -12,7 +12,8 @@ is Kyoto University's: its checkpoints and its Python package (github.com/MaAI-K
 - `reference/<model>/`: a uv environment that pins the model repository by commit; `pins.py` names the released
   checkpoints by hash, `convert.py` writes one GGUF file from a checkpoint (any the reference package reads, such as a
   user's fine-tuned one; `--pinned` takes only those pins.py names), `dump.py` writes each stage's tensors on fixed
-  inputs to `out/`.
+  inputs to `out/`. `reference/asr-v2/lora.py` also writes a LoRA of random values, whose sum with the weights
+  `dump.py --lora` dumps, and `gradients.py` gives the loss and the LoRA's gradients that chibi-asr-v2-tune is checked with.
   `reference/common/` holds the GGUF writer, the quantization and the dump folder (one .npy file a stage and a meta.json
   that names the checkpoint by the sha256 convert.py writes).
 - `crates/core/`: what two or more runtimes use. `crates/<model>/`: one runtime, with `src/layout.rs` declaring its file's
@@ -20,10 +21,14 @@ is Kyoto University's: its checkpoints and its Python package (github.com/MaAI-K
   the dumps.
 - `js/` is the npm package chibi-runtime (with `dist/`, as `package.json` lists): `catalog.mjs` names each model's files
   on Hugging Face with their size and SHA-256, `fetch.mjs` fetches and checks them, and `asr.mjs`, `asr-v2.mjs`,
-  `tts.mjs`, `yomi.mjs`, `llm.mjs` and `maai.mjs` each load one model. `layer1.mjs` is a port of
+  `tts.mjs`, `yomi.mjs`, `llm.mjs` and `maai.mjs` each load one model; `asr-v2-tune.mjs` trains chibi-asr-v2's LoRA. `layer1.mjs` is a port of
   `crates/yomi/src/layer1.rs`: a change to either changes the other in the same commit, and `tools/check/layer1.mjs`
   compares the two and writes `test/layer1.json`.
 - chibi-asr and chibi-asr-v2 are two models, each with its crate, reference and module; they share only `crates/core`.
+- `crates/asr-v2-tune` trains a LoRA of chibi-asr-v2 in the browser for a user's words, beside the model's matrices, which
+  stay as the file has them; `crates/asr-v2/src/lora.rs` holds the LoRA file's form and adds one into a model file, and
+  `js/asr-v2-tune.mjs` runs the trainer in workers. Its wasm leaves out chibi-asr-v2's interface (the `web` feature), so
+  `tools/build.mjs` builds each crate on its own.
 - `maai` is MaAI's three models (turns, backchannels, nods) in one file and one runtime, so that the encoder they share
   is stored and run once.
 - `web/` is the page that tries the models, `examples/` holds pages that show one use, and `tools/` builds, serves,

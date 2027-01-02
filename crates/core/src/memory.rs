@@ -77,6 +77,11 @@ pub fn take_reserved() -> Option<&'static [u8]> {
     RESERVED.with(|r| r.take()).map(|(pointer, length)| unsafe { std::slice::from_raw_parts(pointer, length) })
 }
 
+/// Like `take_reserved`, for a model that changes its file before it reads it, as chibi-asr-v2 adds a LoRA into its matrices.
+pub fn take_reserved_mut() -> Option<&'static mut [u8]> {
+    RESERVED.with(|r| r.take()).map(|(pointer, length)| unsafe { std::slice::from_raw_parts_mut(pointer, length) })
+}
+
 /// The bytes `reserve` handed out, freed when this is dropped.
 pub struct Reserved(*mut u8, usize);
 
@@ -101,7 +106,7 @@ impl Drop for Reserved {
 }
 
 /// A copy of `bytes` at an address aligned to 4, kept until the process ends.
-pub fn leak_aligned(bytes: &[u8]) -> &'static [u8] {
+pub fn leak_aligned(bytes: &[u8]) -> &'static mut [u8] {
     let mut words = vec![0u32; bytes.len().div_ceil(4)];
     let aligned: &'static mut [u8] = unsafe { std::slice::from_raw_parts_mut(words.as_mut_ptr().cast(), bytes.len()) };
     aligned.copy_from_slice(bytes);

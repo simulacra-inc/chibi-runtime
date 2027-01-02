@@ -33,6 +33,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "chibi-asr-v2-tune"
+version = "0.1.0"
+dependencies = [
+ "chibi-asr-v2",
+ "chibi-core",
+ "serde_json",
+ "wasm-bindgen",
+]
+
+[[package]]
 name = "chibi-core"
 version = "0.1.0"
 

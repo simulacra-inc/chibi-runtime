@@ -1,0 +1,21 @@
+[package]
+name = "chibi-asr-v2-tune"
+description = "A LoRA of chibi-asr-v2 trained in the browser, for a user's words"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+chibi-core.workspace = true
+chibi-asr-v2 = { path = "../asr-v2", default-features = false }
+serde_json.workspace = true
+
+[target.'cfg(target_arch = "wasm32")'.dependencies]
+wasm-bindgen.workspace = true
+
+[[example]]
+name = "check-asr-v2-tune"
+path = "examples/check.rs"
