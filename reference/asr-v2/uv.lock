@@ -8,8 +8,8 @@ resolution-markers = [
 
 [[package]]
 name = "chibi-asr-v2"
-version = "0.1.0"
-source = { git = "https://github.com/simulacra-inc/chibi-asr-v2?rev=77c68241f2122a02736d6928a2778581c2c62b14#77c68241f2122a02736d6928a2778581c2c62b14" }
+version = "0.2.0"
+source = { git = "https://github.com/simulacra-inc/chibi-asr-v2?rev=548089f693bb7c2caf2ae3c3d931f8e3ab71bbcb#548089f693bb7c2caf2ae3c3d931f8e3ab71bbcb" }
 dependencies = [
     { name = "numpy", version = "2.4.6", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version < '3.12'" },
     { name = "numpy", version = "2.6.0", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version >= '3.12'" },
@@ -624,7 +624,7 @@ dependencies = [
 
 [package.metadata]
 requires-dist = [
-    { name = "chibi-asr-v2", git = "https://github.com/simulacra-inc/chibi-asr-v2?rev=77c68241f2122a02736d6928a2778581c2c62b14" },
+    { name = "chibi-asr-v2", git = "https://github.com/simulacra-inc/chibi-asr-v2?rev=548089f693bb7c2caf2ae3c3d931f8e3ab71bbcb" },
     { name = "chibi-reference", editable = "../common" },
 ]
 
