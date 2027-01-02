@@ -55,8 +55,9 @@ export declare class Recognizer {
    * length: 0.1 GB for 45 s, 1.5 GB for 180 s. A recording too long for the memory throws; it goes through a Stream, whose
    * memory does not grow.
    *
-   * The recording should hold speech, such as the stretches a voice activity detector finds. On digital silence, or noise
-   * under about -75 dBFS, a beam often writes a short interjection such as あっ！; greedy search and a Stream do not.
+   * The recording should hold speech, such as the stretches a voice activity detector finds. On digital silence and faint
+   * noise it writes nothing, and on recordings of rooms and streets without speech, at -35 dBFS or louder, it may write a
+   * short text.
    */
   recognize(samples: Samples, options?: RecognizeOptions): Recognized;
   /** A Stream for one recording. */
