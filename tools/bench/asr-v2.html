@@ -3,11 +3,12 @@
 <title>chibi-asr-v2 bench</title>
 <script type="module">
 // node tools/bench/browser.mjs asr-v2 --file model=<model.gguf> --file audio=<dump dir>/audio.bin --file meta=<dump dir>/audio.json
-//   [--build relaxed] [--param beams=1,8] [--param words=1] [--param fillers=0] [--param rounds=N] [--out result.json]
-// reference/asr-v2/dump.py writes audio.bin and audio.json. Every clip is recognized whole and streamed, 0.1 s at a time, at
+//   [--file lora=<dump dir>/lora.safetensors] [--build relaxed] [--param beams=1,8] [--param words=1] [--param fillers=0]
+//   [--param rounds=N] [--out result.json]
+// reference/asr-v2/dump.py writes audio.bin and audio.json, and with --lora lora.safetensors, which is then added into the model. Every clip is recognized whole and streamed, 0.1 s at a time, at
 // each beam width of `beams`, with the words when `words` is 1 and without the fillers when `fillers` is 0, and the texts
 // are compared with PyTorch's.
-import { Recognizer } from "/js/asr-v2.mjs";
+import { Recognizer, loraParts } from "/js/asr-v2.mjs";
 import { place } from "/js/load.mjs";
 
 const query = new URLSearchParams(location.search);
@@ -53,20 +54,21 @@ window.bench = (async () => {
   const wasm = await import(`/dist/asr-v2/web/${build}/chibi_asr_v2.js`);
   await wasm.default({ module_or_path: `/dist/asr-v2/web/${build}/chibi_asr_v2_bg.wasm` });
   const memoryBefore = wasm.wasm_memory().buffer.byteLength;
-  const [bytes, meta, audio] = await Promise.all([
+  const [bytes, lora, meta, audio] = await Promise.all([
     fetch(query.get("model")).then((r) => r.arrayBuffer()),
+    query.get("lora") && fetch(query.get("lora")).then((r) => r.arrayBuffer()).then((b) => new Uint8Array(b)),
     fetch(query.get("meta")).then((r) => r.json()),
     fetch(query.get("audio")).then((r) => r.arrayBuffer()).then((b) => new Int16Array(b)),
   ]);
   const start = performance.now();
   place(wasm, new Uint8Array(bytes));
-  const recognizer = new Recognizer(wasm.Recognizer.from_reserved());
+  const recognizer = new Recognizer(lora ? wasm.Recognizer.from_reserved_with_lora(...loraParts(lora).parts) : wasm.Recognizer.from_reserved());
   const loadMs = performance.now() - start;
   const heapLoaded = wasm.heap()[0];
   const clips = meta.off.slice(1).map((end, i) => audio.subarray(meta.off[i], end));
   const seconds = audio.length / 16000;
   const lines = [
-    `model ${mb(bytes.byteLength)} MB, tensors ${recognizer.recognizer.kinds()}; ${clips.length} clips, ${seconds.toFixed(0)} s of audio`,
+    `model ${mb(bytes.byteLength)} MB${lora ? " with its LoRA" : ""}, tensors ${recognizer.recognizer.kinds()}; ${clips.length} clips, ${seconds.toFixed(0)} s of audio`,
     `  load ${loadMs.toFixed(0)} ms; heap ${mb(heapLoaded)} MB after load`,
   ];
   const runs = [];

@@ -30,7 +30,7 @@ replying to 60 prompts, and MaAI hearing 266 s of a conversation. The SIMD colum
 | Model | Weights | Relaxed SIMD | SIMD | Memory | Model file | Module |
 |---|---|---|---|---|---|---|
 | chibi-asr | int8 | 29.7× real time | 20.6× real time | 61.3 MB | 30.0 MB | 302 KB |
-| chibi-asr-v2 | int8 | 52.9× real time | 27.6× real time | 40.0 MB | 29.3 MB | 323 KB |
+| chibi-asr-v2 | int8 | 52.9× real time | 27.6× real time | 40.0 MB | 29.3 MB | 335 KB |
 | chibi-tts with chibi-yomi | int4 | 103.2× real time | 47.2× real time | 10.3 MB | 3.1 MB | 180 KB |
 | chibi-yomi | int4 | 4.4 ms per sentence | 14.2 ms | 11.1 MB | 6.8 MB | 241 KB |
 | chibi-llm | int8 | 16.1 ms per token | 16.3 ms | 88.9 MB | 71.3 MB | 199 KB |
@@ -115,6 +115,30 @@ const whole = recognizer.recognize(recording, options).text;     // a whole reco
 finds: of 240 stretches of 0.5 to 8 s without any, digital silence, white noise and recordings of rooms and streets at
 −50 to −20 dBFS, beam search of 8 wrote a short text on 12, greedy search on 6 and a `Stream` on 14, all on recordings at
 −35 dBFS or louder.
+
+A LoRA trained for a user's words, low-rank matrices beside some of the model's matrices, makes chibi-asr-v2 write them.
+`load` adds it into the model file before reading it, so recognition runs as fast as without one, and
+`chibi-runtime/asr-v2/tune` trains one in the page's workers from utterances and what they say:
+
+```js
+import { Tuning } from "chibi-runtime/asr-v2/tune";
+
+const tuning = await Tuning.start("chibi-asr-v2");                  // the int8 file, in min(4, cores - 1) workers
+await tuning.add(withWords);                                        // [{samples, text}]: speech that holds the words
+await tuning.add(others, { group: 1 });                             // other people's speech, so that they are still heard
+await tuning.run({ steps: 80, shares: [5, 3] }, (step) => show(step.loss));
+const lora = await tuning.lora(["逆瀬川"]);                          // the LoRA file, 1.3 MB, and the words it was for
+tuning.close();
+
+const tuned = await loadAsrV2("chibi-asr-v2", { lora });
+const stream = tuned.stream({ beam: 4, words: tuned.words });
+```
+
+The speech with the words need not be the user's own: on 0.1.0, a LoRA trained on chibi-tts reading sentences that hold
+them wrote them as often as one trained on the user's recordings as well, and one trained without other people's speech
+raised the error rate on Common Voice by 5 points. In the benchmark's browser four workers learnt utterances of up to 6 s
+72 times as fast as real time, each in 74 MB. A LoRA goes with the version it was trained on, in int8, float16 or
+float32, and `js/asr-v2-tune.d.ts` gives the settings.
 
 `chibi-runtime/maai` runs three models of Kyoto University's [MaAI](https://github.com/MaAI-Kyoto/MaAI) that listen to a
 conversation in Japanese between a user and a system, such as a character that chibi-tts speaks for. Every 80 ms they say

@@ -34,9 +34,11 @@ const installed = execFileSync("wasm-bindgen", ["--version"], { encoding: "utf8"
 if (installed !== pinned) throw new Error(`wasm-bindgen ${installed} is installed, and Cargo.toml pins ${pinned}`);
 
 for (const [build, features] of Object.entries(BUILDS)) {
-  execFileSync("cargo", ["build", "--locked", "--release", "--lib", "--target", "wasm32-unknown-unknown", "--target-dir", join(ROOT, "target", build),
-    ...chosen.flatMap((dir) => ["-p", packageOf(dir)])], { cwd: ROOT, stdio: "inherit", env: { ...process.env, RUSTFLAGS: `-C target-feature=${features} ${REMAP}` } });
   for (const dir of chosen) {
+    // One crate at a time: built together, chibi-asr-v2-tune's chibi-asr-v2 would take the features of chibi-asr-v2's own
+    // build, and its wasm interface with them.
+    execFileSync("cargo", ["build", "--locked", "--release", "--lib", "--target", "wasm32-unknown-unknown", "--target-dir", join(ROOT, "target", build),
+      "-p", packageOf(dir)], { cwd: ROOT, stdio: "inherit", env: { ...process.env, RUSTFLAGS: `-C target-feature=${features} ${REMAP}` } });
     const lib = packageOf(dir).replaceAll("-", "_");
     const wasm = join(ROOT, "target", build, "wasm32-unknown-unknown", "release", `${lib}.wasm`);
     const out = join(ROOT, "dist", dir, "web", build);

@@ -1,6 +1,6 @@
 """Runs the pinned chibi-asr-v2 package on the CPU in float32 and saves what check-asr-v2 compares the runtime with.
 
-    uv run python dump.py <checkpoint folder> <out dir> <words.txt> <audio.wav>...
+    uv run python dump.py <checkpoint folder> <out dir> <words.txt> <audio.wav>... [--lora <file>]
 
 Each WAVE file, 16-bit mono at 16 kHz, goes to <out dir>/<file name without .wav>/. The stages are the Recognizer's own
 methods on the input its recognize and its stream give them:
@@ -19,6 +19,9 @@ with and without the words: its settings, tokens, text, the text without fillers
 `partial_without_fillers`, the text after each chunk that the samples completed. Greedy search takes no words, so with
 them width 1 is a beam of one.
 
+With --lora the LoRA file's sum, as lora.py adds it, is in the weights, and the file is copied to <out dir>/lora.safetensors,
+which check-asr-v2 adds into the model file as the runtime does; each meta.json says whether it had one.
+
 <out dir>/audio.bin and audio.json are what tools/bench/asr-v2.html reads: the samples of all the files as 16-bit
 integers, and `off`, where each file starts and the last ends, `words` and each file's `results`.
 """
@@ -33,6 +36,7 @@ import torch
 from chibi_asr_v2 import load
 from chibi_asr_v2.search import history
 from chibi_reference import checkpoint, dump
+from lora import add, identity
 from pins import CHECKPOINTS
 
 JOINED = 32
@@ -92,17 +96,24 @@ def main(argv=None):
     p.add_argument("out", type=Path)
     p.add_argument("words", type=Path)
     p.add_argument("audio", nargs="+", type=Path)
+    p.add_argument("--lora", type=Path)
     a = p.parse_args(argv)
     _, sha = checkpoint.pinned(a.checkpoint, CHECKPOINTS)
     torch.set_grad_enabled(False)
     rec = load(a.checkpoint)
+    copy = a.out / "lora.safetensors"
+    copy.unlink(missing_ok=True)
+    if a.lora:
+        add(rec.model, a.lora.read_bytes(), *identity(a.checkpoint))
+        a.out.mkdir(parents=True, exist_ok=True)
+        copy.write_bytes(a.lora.read_bytes())
     words = [line.strip() for line in a.words.read_text(encoding="utf-8").splitlines() if line.strip()]
     clips, every = [], []
     for path in a.audio:
         samples = read_wave(path, rec.config.audio.sample_rate)
         arrays = {"audio": samples, **{k: v.numpy() for k, v in stages(rec, samples).items()}}
         found = list(results(rec, samples, words))
-        dump.write(a.out / path.stem, sha, arrays, {"words": words, "results": found})
+        dump.write(a.out / path.stem, sha, arrays, {"lora": bool(a.lora), "words": words, "results": found})
         clips.append((samples * 32768).astype("<i2"))
         every.append(found)
         print(path.stem, f"{len(samples) / rec.config.audio.sample_rate:.1f} s", found[-1]["text"], flush=True)

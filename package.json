@@ -14,6 +14,7 @@
     ".": { "types": "./js/index.d.ts", "default": "./js/index.mjs" },
     "./asr": { "types": "./js/asr.d.ts", "default": "./js/asr.mjs" },
     "./asr-v2": { "types": "./js/asr-v2.d.ts", "default": "./js/asr-v2.mjs" },
+    "./asr-v2/tune": { "types": "./js/asr-v2-tune.d.ts", "default": "./js/asr-v2-tune.mjs" },
     "./tts": { "types": "./js/tts.d.ts", "default": "./js/tts.mjs" },
     "./yomi": { "types": "./js/yomi.d.ts", "default": "./js/yomi.mjs" },
     "./llm": { "types": "./js/llm.d.ts", "default": "./js/llm.mjs" },

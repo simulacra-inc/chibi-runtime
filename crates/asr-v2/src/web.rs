@@ -3,6 +3,7 @@ use std::rc::Rc;
 use wasm_bindgen::JsCast;
 use wasm_bindgen::prelude::*;
 
+use crate::lora::{self, Lora};
 use crate::recognize::{self, Mode, Model, Options};
 use crate::search::Search;
 
@@ -55,6 +56,12 @@ pub struct Recognizer {
 }
 
 impl Recognizer {
+    fn of(bytes: &'static [u8]) -> Result<Recognizer, JsError> {
+        let file = chibi_core::gguf::read(bytes).map_err(|e| JsError::new(&e))?;
+        let model = Model::new(&file).map_err(|e| JsError::new(&e))?;
+        Ok(Recognizer { model: Rc::new(model) })
+    }
+
     fn search(&self, mode: Mode, options: &Options) -> Result<Search, JsError> {
         self.model.search(mode, options, &nfkc).map_err(|e| JsError::new(&e))
     }
@@ -65,9 +72,17 @@ impl Recognizer {
     /// The model in the GGUF file written where `reserve` pointed.
     pub fn from_reserved() -> Result<Recognizer, JsError> {
         let bytes = chibi_core::memory::take_reserved().ok_or_else(|| JsError::new("call reserve first"))?;
-        let file = chibi_core::gguf::read(bytes).map_err(|e| JsError::new(&e))?;
-        let model = Model::new(&file).map_err(|e| JsError::new(&e))?;
-        Ok(Recognizer { model: Rc::new(model) })
+        Recognizer::of(bytes)
+    }
+
+    /// The same with a LoRA added into its matrices, its file read as Lora::from_parts takes it. asr-v2.mjs reads the file's
+    /// JSON, which a JSON reader here would have made this module 84 KB larger to do (2027-01-02).
+    pub fn from_reserved_with_lora(matrices: Vec<String>, sizes: &[u32], values: &[u16], scale: f32, base_version: String,
+                                   base_checkpoint: String) -> Result<Recognizer, JsError> {
+        let bytes = chibi_core::memory::take_reserved_mut().ok_or_else(|| JsError::new("call reserve first"))?;
+        let lora = Lora::from_parts(matrices, sizes, values, scale, base_version, base_checkpoint).map_err(|e| JsError::new(&e))?;
+        lora::apply(bytes, &lora).map_err(|e| JsError::new(&e))?;
+        Recognizer::of(bytes)
     }
 
     /// 16 kHz audio in -1..1, a whole utterance -> {text, tokens, time} as JSON, `time` the milliseconds of each stage.

@@ -48,7 +48,7 @@ export declare class Stream {
 }
 
 export declare class Recognizer {
-  constructor(recognizer: Asr.Recognizer);
+  constructor(recognizer: Asr.Recognizer, words?: string[]);
   readonly recognizer: Asr.Recognizer;
   /**
    * The text of a whole recording. Its attention sees all of it at once, in memory that grows with the square of its
@@ -62,9 +62,22 @@ export declare class Recognizer {
   recognize(samples: Samples, options?: RecognizeOptions): Recognized;
   /** A Stream for one recording. */
   stream(options?: RecognizeOptions): Stream;
+  /** The words its LoRA was trained for, to give as `words` with a beam; none without a LoRA. */
+  readonly words: string[];
 }
 
+/**
+ * A LoRA file as the runtime's from_reserved_with_lora takes it, [matrices, sizes, values, scale, base version, base
+ * checkpoint], and the words it was trained for. A file of another model, or of other types, throws.
+ */
+export declare function loraParts(file: Uint8Array | ArrayBuffer): {
+  parts: [string[], Uint32Array, Uint16Array, number, string, string];
+  words: string[];
+};
 /** chibi-asr-v2's wasm-bindgen module, built with relaxed SIMD where the browser has it and with SIMD elsewhere. */
 export declare function runtime(): Promise<typeof Asr>;
-/** A Recognizer of `model`, "chibi-asr-v2" by default. */
-export declare function load(model?: Model, options?: FetchOptions): Promise<Recognizer>;
+/**
+ * A Recognizer of `model`, "chibi-asr-v2" by default. `lora`, the bytes of a LoRA file trained on that model file, is added
+ * into its weights; one trained on another version or file, or an int4 file, throws.
+ */
+export declare function load(model?: Model, options?: FetchOptions & { lora?: Uint8Array | ArrayBuffer }): Promise<Recognizer>;

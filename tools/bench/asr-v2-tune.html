@@ -1,0 +1,100 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>chibi-asr-v2-tune bench</title>
+<script type="module">
+// node tools/bench/browser.mjs asr-v2-tune --file model=<model.gguf> --file lora=<dir>/lora.safetensors --file meta=<dir>/tune.json
+//   --file audio=<dir>/audio.bin --file gradients=<dir>/gradients.bin [--build relaxed] [--param rounds=N] [--param workers=N]
+//   [--out result.json]
+// reference/asr-v2/gradients.py writes the files. Each utterance is learnt whole and as a stream with no change of speed and
+// no mask, from the LoRA's values, and its loss and the gradients of the LoRA's matrices are compared with PyTorch's. The
+// trainer gives no gradient to the nodes its paths pass with less than 1e-4, which moved the gradients up to 1.0e-3 from
+// PyTorch's in both builds as natively (2027-01-02); check-asr-v2-tune, which computes them all, compares them within 3e-5.
+// Then each is learnt `rounds` times more as training does, masked and with the band of the pass before, and timed. Last a
+// Tuning of `workers` workers, the package's, takes `rounds` steps of 8 of them from the LoRA, and chibi-runtime/asr-v2's
+// load reads the LoRA file it writes. The page loads the build the browser has, whatever --build says.
+import { load } from "/js/asr-v2.mjs";
+import { Tuning } from "/js/asr-v2-tune.mjs";
+import { place } from "/js/load.mjs";
+
+const query = new URLSearchParams(location.search);
+const build = query.get("build");
+const rounds = Number(query.get("rounds") ?? "3");
+const workers = Number(query.get("workers") ?? "4");
+const median = (xs) => [...xs].sort((a, b) => a - b)[xs.length >> 1];
+const mb = (bytes) => (bytes / 1e6).toFixed(1);
+
+function difference(got, want) {
+  let d = 0, size = 0;
+  for (let i = 0; i < want.length; i++) {
+    d += (got[i] - want[i]) ** 2;
+    size += want[i] ** 2;
+  }
+  return Math.sqrt(d / size);
+}
+
+window.bench = (async () => {
+  const wasm = await import(`/dist/asr-v2-tune/web/${build}/chibi_asr_v2_tune.js`);
+  await wasm.default({ module_or_path: `/dist/asr-v2-tune/web/${build}/chibi_asr_v2_tune_bg.wasm` });
+  const [bytes, lora, meta, audio, gradients] = await Promise.all([
+    fetch(query.get("model")).then((r) => r.arrayBuffer()),
+    fetch(query.get("lora")).then((r) => r.arrayBuffer()),
+    fetch(query.get("meta")).then((r) => r.json()),
+    fetch(query.get("audio")).then((r) => r.arrayBuffer()).then((b) => new Int16Array(b)),
+    fetch(query.get("gradients")).then((r) => r.arrayBuffer()).then((b) => new Float32Array(b)),
+  ]);
+  const start = performance.now();
+  place(wasm, new Uint8Array(bytes));
+  const tuner = wasm.Tuner.from_reserved(8, 1, 3);
+  tuner.put(new Uint8Array(lora));
+  const loadMs = performance.now() - start;
+  const tensors = JSON.parse(tuner.tensors());
+  const lines = [`model ${mb(bytes.byteLength)} MB, ${tensors.length} low-rank matrices; loaded in ${loadMs.toFixed(0)} ms`];
+  const cases = meta.cases.map((c) => ({ ...c, number: tuner.add(c.text), clip: audio.subarray(c.samples[0], c.samples[0] + c.samples[1]) }));
+  let worst = 0;
+  for (const c of cases) {
+    const [loss] = tuner.learn(c.number, c.clip, c.mode === "stream", 1, undefined, new Uint32Array());
+    const got = tuner.gradients();
+    let at = 0, far = [Math.abs(loss - c.loss) / c.loss, "the loss"];
+    for (const { name, shape } of tensors) {
+      const size = shape[0] * shape[1];
+      const [from, count] = c.gradients[name];
+      if (count !== size) throw new Error(`${name} has ${size} values here and ${count} in PyTorch's`);
+      const d = difference(got.subarray(at, at + size), gradients.subarray(from, from + count));
+      if (!(d <= far[0])) far = [d, name];
+      at += size;
+    }
+    worst = Math.max(worst, far[0]);
+    lines.push(`  ${c.name}: loss ${c.loss.toFixed(5)} in PyTorch, ${loss.toFixed(5)} here; the largest difference ${far[0].toExponential(2)}, ${far[1]}`);
+  }
+  // The first round fills the bands and lets the browser compile the busy code, so it is not timed.
+  const seconds = cases.reduce((s, c) => s + c.clip.length / 16000, 0);
+  const bands = cases.map(() => new Uint32Array());
+  const walls = [];
+  for (let round = 0; round <= rounds; round++) {
+    const s = performance.now();
+    cases.forEach((c, i) => {
+      tuner.learn(c.number, c.clip, c.mode === "stream", 1, round + 1, bands[i]);
+      bands[i] = tuner.band();
+    });
+    if (round > 0) walls.push(performance.now() - s);
+  }
+  tuner.gradients();
+  const rate = seconds / (median(walls) / 1000);
+  lines.push(`  ${seconds.toFixed(1)} s of audio learnt ${rate.toFixed(1)} times as fast as real time (median of ${rounds}); ` +
+             `heap peak ${mb(wasm.heap()[1])} MB, wasm memory ${mb(wasm.wasm_memory().buffer.byteLength)} MB`);
+
+  const tuning = await Tuning.start(new Uint8Array(bytes), { workers, lora });
+  await tuning.add(cases.map((c) => ({ samples: c.clip, text: c.text })));
+  const steps = [];
+  await tuning.run({ steps: rounds + 1, shares: [8] }, (s) => steps.push(s));
+  const written = await tuning.lora(["逆瀬川"]);
+  tuning.close();
+  const timed = steps.slice(1);
+  const tuned = timed.reduce((s, x) => s + x.seconds, 0) / (timed.reduce((s, x) => s + x.ms, 0) / 1000);
+  const recognizer = await load(new Uint8Array(bytes), { lora: written });
+  lines.push(`  a Tuning of ${workers} workers: a step of ${(median(timed.map((s) => s.ms)) / 1000).toFixed(2)} s on ` +
+             `${median(timed.map((s) => s.seconds)).toFixed(1)} s of audio, ${tuned.toFixed(1)} times as fast as real time; ` +
+             `loss ${steps.map((s) => s.loss.toFixed(3)).join(", ")}; its LoRA of ${mb(written.byteLength)} MB read with words ${recognizer.words}`);
+  return { lines, build, worst, rate, tuned, load_ms: loadMs, audio_seconds: seconds, user_agent: navigator.userAgent };
+})();
+</script>

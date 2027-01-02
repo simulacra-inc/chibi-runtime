@@ -1,7 +1,7 @@
 //! Compares the native build with the dumps of reference/asr-v2/dump.py: each stage with full context and streaming, then
 //! the tokens, the texts and what a stream shows after each chunk, for both modes, every beam width of the model, with and
 //! without the words, and with and without the fillers. A stage's difference is the root mean square of the differences over
-//! that of PyTorch's values.
+//! that of PyTorch's values. A dump made with a LoRA holds it as lora.safetensors, which is added into the model file first.
 //!
 //!   cargo run --release -p chibi-asr-v2 --example check-asr-v2 -- <model.gguf> <dump dir> [--tolerance T] [--speed]
 //!
@@ -132,6 +132,13 @@ fn main() {
     let args: Vec<String> = std::env::args().collect();
     let tolerance = args.iter().position(|a| a == "--tolerance").map(|i| args[i + 1].parse::<f64>().expect("a number"));
     let bytes = chibi_core::memory::leak_aligned(&std::fs::read(&args[1]).expect("read the GGUF"));
+    let lora = Path::new(&args[2]).join("lora.safetensors");
+    if lora.exists() {
+        let lora = chibi_asr_v2::lora::Lora::read(&std::fs::read(&lora).unwrap()).expect("read the LoRA");
+        let start = Instant::now();
+        chibi_asr_v2::lora::apply(bytes, &lora).expect("add the LoRA");
+        println!("the dump's LoRA added in {:.2} s", start.elapsed().as_secs_f64());
+    }
     let file = chibi_core::gguf::read(bytes).expect("read the GGUF");
     let model = Rc::new(Model::new(&file).expect("load the model"));
     let sha = file.str("chibi.checkpoint.sha256").expect("the file's checkpoint");
@@ -149,6 +156,7 @@ fn main() {
         if meta["checkpoint"]["sha256"] != sha {
             panic!("{} was dumped from checkpoint {}, and {} converted from {sha}", folder.display(), meta["checkpoint"]["sha256"], args[1]);
         }
+        assert_eq!(meta["lora"] == true, lora.exists(), "{} and the dump's lora.safetensors disagree on a LoRA", folder.display());
         let samples = npy::read(&folder.join("audio.npy")).unwrap().f32s();
         stages(&model, folder, &samples, &mut worst);
         let words: Vec<String> = serde_json::from_value(meta["words"].clone()).unwrap();
